@@ -16,6 +16,8 @@ import (
 	cvulns "github.com/policylabs/collector/predicate/vulns"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/policylabs/ampel/pkg/evidence"
 )
 
 func predicate(t *testing.T, predType attestation.PredicateType, path string) attestation.Predicate {
@@ -144,12 +146,13 @@ func TestMutate(t *testing.T) {
 			}
 			require.NoError(t, xformer.Init(config))
 
-			_, ret, err := xformer.Mutate(nil, []attestation.Predicate{
-				predicate(t, tc.inputType, tc.dataPath),
-			})
+			input := predicate(t, tc.inputType, tc.dataPath)
+			_, ret, err := xformer.Mutate(nil, []attestation.Predicate{input})
 			require.NoError(t, err)
 			require.Len(t, ret, 1)
 			require.Equal(t, tc.wantType, ret[0].GetType())
+			// The report made stands for the scanner report it was made from
+			require.Equal(t, []attestation.Predicate{input}, evidence.Of(ret...))
 			if tc.validate != nil {
 				tc.validate(t, ret[0])
 			}

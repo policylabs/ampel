@@ -30,6 +30,7 @@ import (
 	"github.com/policylabs/ampel/pkg/evaluator/plugins/purl"
 	"github.com/policylabs/ampel/pkg/evaluator/plugins/semver"
 	"github.com/policylabs/ampel/pkg/evaluator/plugins/url"
+	"github.com/policylabs/ampel/pkg/evidence"
 )
 
 var Class = class.MustParseClass("cel@v1")
@@ -241,9 +242,11 @@ func (e *Evaluator) ExecChainedSelector(
 func (e *Evaluator) ExecTenet(
 	ctx context.Context, opts *options.EvaluatorOptions, tenet *papi.Tenet, predicates []attestation.Predicate,
 ) (*papi.EvalResult, error) {
-	// Build the statement refs to add to the results
+	// Build the statement refs to add to the results. They name the
+	// attestations the tenet is evaluated on: for a predicate a transformer
+	// made, the ones it was made from.
 	statementRefs := make([]*papi.StatementRef, 0, len(predicates))
-	for _, pred := range predicates {
+	for _, pred := range evidence.Of(predicates...) {
 		sref := &papi.StatementRef{
 			Type:        string(pred.GetType()),
 			Attestation: &intoto.ResourceDescriptor{},

@@ -15,6 +15,8 @@ import (
 	aosv "github.com/policylabs/collector/predicate/osv"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/policylabs/ampel/pkg/evidence"
 )
 
 func vexPathsToPredicates(t *testing.T, paths []string) []attestation.Predicate {
@@ -118,4 +120,36 @@ func TestMutateUntimestampedStatements(t *testing.T) {
 			require.Len(t, report.GetResults()[0].Packages, tc.expectedPackages)
 		})
 	}
+}
+
+// The report the transformer returns stands for the attestations it was made
+// from: the vulnerability report and the VEX documents applied to it, not
+// whatever else it was handed.
+func TestMutateEvidence(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/osv.json")
+	require.NoError(t, err)
+	results := &osv.Results{}
+	require.NoError(t, protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(data, results))
+
+	report := &generic.Predicate{Type: aosv.PredicateType, Parsed: results, Data: data}
+	vexDocument := vexPathsToPredicates(t, []string{"testdata/CVE-2025-27144.openvex.json"})[0]
+	unrelated := &generic.Predicate{Type: "https://spdx.dev/Document", Data: []byte(`{}`)}
+
+	xform := Transformer{}
+	_, preds, err := xform.Mutate(
+		&gointoto.ResourceDescriptor{Digest: map[string]string{
+			gointoto.AlgorithmSHA256.String(): "9579c854c652497e48a7bfc278149b12bdd0e3c2189f0c3b42bda4366cf9b15d",
+		}},
+		[]attestation.Predicate{unrelated, report, vexDocument},
+	)
+	require.NoError(t, err)
+	require.Len(t, preds, 1)
+	require.Equal(t, []attestation.Predicate{report, vexDocument}, evidence.Of(preds...))
+
+	// Without a report nothing is made: the inputs are returned and are
+	// their own evidence.
+	_, preds, err = xform.Mutate(nil, []attestation.Predicate{unrelated, vexDocument})
+	require.NoError(t, err)
+	require.Equal(t, []attestation.Predicate{unrelated, vexDocument}, evidence.Of(preds...))
 }

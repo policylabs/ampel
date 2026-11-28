@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/policylabs/ampel/internal/index"
+	"github.com/policylabs/ampel/pkg/evidence"
 )
 
 const ClassName = "vex"
@@ -47,7 +48,7 @@ func (t *Transformer) Init(_ *structpb.Struct) error {
 // Mutate applies the VEX documents in the input to the received
 // vulnerability reports.
 func (t *Transformer) Mutate(subj attestation.Subject, inputs []attestation.Predicate) (attestation.Subject, []attestation.Predicate, error) {
-	results, vexes, err := t.classifyAttestations(inputs)
+	results, report, vexes, err := t.classifyAttestations(inputs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("classifying attestations: %w", err)
 	}
@@ -66,26 +67,29 @@ func (t *Transformer) Mutate(subj attestation.Subject, inputs []attestation.Pred
 	if err != nil {
 		return nil, nil, fmt.Errorf("performing VEX mutation: %w", err)
 	}
-	return subj, []attestation.Predicate{pred}, nil
+	// The new report stands in for the one it was made from and for the
+	// VEX documents applied to it.
+	return subj, []attestation.Predicate{evidence.Derive(pred, append([]attestation.Predicate{report}, vexes...)...)}, nil
 }
 
 // classifyAttestations orders the received predictaes and separates the OSV
-// results from the VEX data.
-func (t *Transformer) classifyAttestations(predicates []attestation.Predicate) (*osv.Results, []attestation.Predicate, error) {
-	var report *osv.Results
-	var vexes []attestation.Predicate
-
+// results from the VEX data. The results are returned parsed and as the
+// predicate they were read from.
+func (t *Transformer) classifyAttestations(predicates []attestation.Predicate) (
+	report *osv.Results, reportPredicate attestation.Predicate, vexes []attestation.Predicate, err error,
+) {
 	for _, p := range predicates {
 		// Check if we got the vulnerability report
 		if strings.HasPrefix(string(p.GetType()), "https://ossf.github.io/osv-schema/results") {
 			if report != nil {
-				return nil, nil, errors.New("more than one vulnerability report found in predicates")
+				return nil, nil, nil, errors.New("more than one vulnerability report found in predicates")
 			}
 
 			// Ensure we can cast the report
 			t, ok := p.GetParsed().(*osv.Results)
 			if ok {
 				report = t
+				reportPredicate = p
 				continue
 			} else {
 				logrus.Debugf("found OSV predicate but could not find results (got %T)", p.GetParsed())
@@ -98,7 +102,7 @@ func (t *Transformer) classifyAttestations(predicates []attestation.Predicate) (
 		}
 	}
 
-	return report, vexes, nil
+	return report, reportPredicate, vexes, nil
 }
 
 func hashToHash(intotoHash string) string {

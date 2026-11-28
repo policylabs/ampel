@@ -18,6 +18,8 @@ import (
 	"github.com/protobom/protobom/pkg/reader"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/policylabs/ampel/pkg/evidence"
 )
 
 type Transformer struct{}
@@ -72,10 +74,10 @@ func (p *Transformer) Mutate(_ attestation.Subject, preds []attestation.Predicat
 	}
 	// Reset the new predicates
 	return nil, []attestation.Predicate{
-		&generic.Predicate{
+		evidence.Derive(&generic.Predicate{
 			Type:   protobom.PredicateType,
 			Data:   bdata,
 			Parsed: doc,
-		},
+		}, preds[0]),
 	}, err
 }
