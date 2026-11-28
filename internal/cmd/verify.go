@@ -18,7 +18,6 @@ import (
 	"github.com/fatih/color"
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
-	"github.com/policylabs/collector"
 	"github.com/policylabs/policy"
 	papi "github.com/policylabs/policy/api/v1"
 	"github.com/policylabs/policy/options"
@@ -661,7 +660,7 @@ func (opts *verifyOptions) Run() error {
 
 	// Set up the collector and verifier early so we can pre-fetch
 	// attestations concurrently with policy compilation.
-	if err := collector.LoadDefaultRepositoryTypes(); err != nil {
+	if err := loadRepositoryTypes(); err != nil {
 		return fmt.Errorf("loading repository collector types: %w", err)
 	}
 

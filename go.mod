@@ -210,9 +210,9 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/ossf/osv-schema/bindings/go v0.0.0-20260730052020-9509daabeece // indirect
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
-	github.com/policylabs/attestation v0.3.0
-	github.com/policylabs/collector v0.4.2
-	github.com/policylabs/policy v0.6.1-0.20261128201453-65dd5e8f8400
+	github.com/policylabs/attestation v0.3.1-0.20261128004528-b7a004636137
+	github.com/policylabs/collector v0.4.3-0.20261128205211-7d5dc29279fa
+	github.com/policylabs/policy v0.6.1-0.20261128211607-cded4420f29c
 	github.com/policylabs/predicates v0.6.0
 	github.com/policylabs/signer v0.6.9-0.20261124232628-ba9993b37ab2
 	github.com/regclient/regclient v0.11.7 // indirect
