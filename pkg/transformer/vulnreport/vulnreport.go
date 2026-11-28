@@ -25,6 +25,8 @@ import (
 	cvulns "github.com/policylabs/collector/predicate/vulns"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/policylabs/ampel/pkg/evidence"
 )
 
 // GrypePredicateType identifies a Grype JSON report. Grype does not define an
@@ -129,7 +131,7 @@ func (t *Transformer) Mutate(
 		if perr != nil {
 			return nil, nil, fmt.Errorf("building %s predicate: %w", t.config.Output, perr)
 		}
-		newPreds = append(newPreds, newPred)
+		newPreds = append(newPreds, evidence.Derive(newPred, original))
 	}
 	return nil, newPreds, nil
 }

@@ -81,6 +81,42 @@ The attestation is written to the file specified with `--results-path`
   a minimal in-toto predicate (`https://in-toto.io/attestation/svr/v0.1`)
   that captures the verdict without the evaluation detail.
 
+## Embedding the Evidence
+
+The results reference each attestation a policy was evaluated on by where it
+was read from and its digest. With `--embed-evidence` they carry the
+attestations themselves:
+
+```bash
+ampel verify binary.exe -p policy.json -c release:example/project@v1.0.0 \
+    --attest-results --embed-evidence --results-path=results.intoto.json
+```
+
+The content of each attestation travels in the resource descriptor that
+references it, once: when several tenets or policies used the same
+attestation, the first reference carries it and the others only its digest.
+This covers the attestations the tenets were evaluated on, the ones a
+transformer made its output from, and the ones that linked the subjects of
+a chain. Only the `ampel` format carries them; `vsa` and `svr` summarize the
+verdict.
+
+Results recorded this way are enough to run the verification again without
+going back to where the evidence came from. The `results` collector serves
+the attestations a results attestation carries:
+
+```bash
+ampel verify binary.exe -p policy.json -c results:results.intoto.json
+```
+
+The evidence read back is not trusted for coming from the results: it is
+verified and admitted as when it was first read, so signed attestations
+need the same keys or identities. Evidence that was passed unsigned with
+`--attestation` is not admitted when it comes back through the collector,
+as no unverified evidence a collector fetches is.
+
+Embedding has a cost: the collectors keep the data of everything they read
+while the evaluation runs, and the results grow by the size of the evidence.
+
 ## Signing the Results Attestations
 
 A results attestation is only as trustworthy as its signature. Passing

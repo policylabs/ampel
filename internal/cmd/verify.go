@@ -194,6 +194,10 @@ func (o *verifyOptions) AddFlags(cmd *cobra.Command) {
 		&o.AttestResults, "attest-results", o.AttestResults, "write an attestation with the evaluation results to --results-path",
 	)
 
+	cmd.PersistentFlags().BoolVar(
+		&o.EmbedEvidence, "embed-evidence", o.EmbedEvidence, "record the attestations evaluated in the results, to verify again from them with a results: collector",
+	)
+
 	cmd.PersistentFlags().StringVar(
 		&o.AttestFormat, "attest-format", verifier.DefaultVerificationOptions.AttestFormat, fmt.Sprintf("format used when attest-results is true %v", verifier.ResultsAttestationFormats),
 	)
@@ -296,7 +300,7 @@ func (o *verifyOptions) groupFlags(cmd *cobra.Command) {
 	groupFlags(cmd, grpPolicy, "policy", "pid", "policy-out", "policy-verify", "policy-key", "policy-signer", "expiration")
 	groupFlags(cmd, grpEvidence, "key", "attestation", "collector", "signer", "registry-attestations")
 	groupFlags(cmd, grpContext, "context", "context-json", "context-yaml", "context-env")
-	groupFlags(cmd, grpResults, "attest-results", "attest-format", "results-path", "format", "publish")
+	groupFlags(cmd, grpResults, "attest-results", "embed-evidence", "attest-format", "results-path", "format", "publish")
 	groupFlags(cmd, grpVerification, "exit-code", "allow-skip", "fail-skip", "workers", "allow-empty-set-chain", "skip-unsupported-runtime")
 	groupFlags(cmd, grpSigning, "sign")
 	// Sweep every flag the SignerSet just registered into the
@@ -661,7 +665,7 @@ func (opts *verifyOptions) Run() error {
 
 	// Set up the collector and verifier early so we can pre-fetch
 	// attestations concurrently with policy compilation.
-	if err := collector.LoadDefaultRepositoryTypes(); err != nil {
+	if err := loadRepositoryTypes(); err != nil {
 		return fmt.Errorf("loading repository collector types: %w", err)
 	}
 
@@ -714,6 +718,9 @@ func (opts *verifyOptions) Run() error {
 		//nolint:errcheck,gosec // Best-effort cache warming; Verify will re-fetch on miss.
 		ampel.Collector.FetchAttestationsBySubject(
 			context.Background(), []attestation.Subject{subj},
+			// As the verifier fetches them: with their content kept when
+			// the evidence is to be embedded in the results.
+			collector.WithKeepContent(opts.EmbedEvidence),
 		)
 	}()
 

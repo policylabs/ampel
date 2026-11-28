@@ -53,6 +53,20 @@ type VerificationOptions struct {
 	// ResultsAttestationPath stores the path to write the results attestation
 	ResultsAttestationPath string
 
+	// EmbedEvidence records in the results the attestations the policies
+	// were evaluated on, not only references to them: the content of each
+	// one travels, once, in the resource descriptor that references it.
+	// Results recorded this way are enough to run the evaluation again
+	// without going to where the evidence came from, by reading it back
+	// with the results repository (collector init string "results:<path>").
+	//
+	// The collectors are asked to keep the content of what they read, so
+	// every attestation is held in memory twice while the evaluation runs,
+	// and the results grow by the size of the evidence. Verify settles
+	// what the results carry; the results of calling VerifySubjectWith*
+	// directly keep the content in every reference.
+	EmbedEvidence bool
+
 	// SetExitCode sets a non-zero exit code on artifact verification
 	SetExitCode bool
 

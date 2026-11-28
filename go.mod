@@ -6,7 +6,7 @@ require (
 	cel.dev/cel-go v0.33.4
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/carabiner-dev/command v0.3.4
-	github.com/carabiner-dev/hasher v0.2.4
+	github.com/carabiner-dev/hasher v0.3.0
 	github.com/carabiner-dev/osv v0.1.2
 	github.com/carabiner-dev/termtable v1.1.1
 	github.com/fatih/color v1.19.0
@@ -100,8 +100,8 @@ require (
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/mod v0.41.0 // indirect
+	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
@@ -210,9 +210,9 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/ossf/osv-schema/bindings/go v0.0.0-20260730052020-9509daabeece // indirect
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
-	github.com/policylabs/attestation v0.3.0
-	github.com/policylabs/collector v0.4.2
-	github.com/policylabs/policy v0.6.1-0.20261128201453-65dd5e8f8400
+	github.com/policylabs/attestation v0.3.1-0.20261128004528-b7a004636137
+	github.com/policylabs/collector v0.4.3-0.20261128205211-7d5dc29279fa
+	github.com/policylabs/policy v0.6.1-0.20261128220720-d0d18f883740
 	github.com/policylabs/predicates v0.6.0
 	github.com/policylabs/signer v0.6.9-0.20261124232628-ba9993b37ab2
 	github.com/regclient/regclient v0.11.7 // indirect
@@ -245,7 +245,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/exp v0.0.0-20260820142414-ca536658362e // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/api v0.290.0 // indirect
 	google.golang.org/genproto v0.0.0-20260622175928-b703f567277d // indirect
