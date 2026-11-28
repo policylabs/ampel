@@ -44,7 +44,16 @@ type embedFixture struct {
 	policy       *papi.Policy
 }
 
-func newEmbedFixture(t *testing.T) *embedFixture {
+// evidenceSigner signs statements as DSSE envelopes with a key of its own and
+// writes them to files.
+type evidenceSigner struct {
+	dir     string
+	signing key.PrivateKeyProvider
+	// keys verify what the signer signs.
+	keys []key.PublicKeyProvider
+}
+
+func newEvidenceSigner(t *testing.T) *evidenceSigner {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -56,29 +65,40 @@ func newEmbedFixture(t *testing.T) *embedFixture {
 	require.NoError(t, err)
 	verifyingKey, err := key.NewParser().ParsePublicKeyProvider(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub}))
 	require.NoError(t, err)
+	return &evidenceSigner{dir: t.TempDir(), signing: signingKey, keys: []key.PublicKeyProvider{verifyingKey}}
+}
 
-	dir := t.TempDir()
-	sign := func(name, predicateType string, predicate map[string]any) (string, []byte) {
-		pred, err := structpb.NewStruct(predicate)
-		require.NoError(t, err)
-		stmt, err := protojson.Marshal(&gointoto.Statement{
-			Type:          "https://in-toto.io/Statement/v1",
-			Subject:       []*gointoto.ResourceDescriptor{{Name: "artifact", Digest: map[string]string{"sha256": embedDigest}}},
-			PredicateType: predicateType,
-			Predicate:     pred,
-		})
-		require.NoError(t, err)
-		env, err := signer.NewSigner().SignStatementToDSSE(stmt, soptions.WithKey(signingKey))
-		require.NoError(t, err)
-		data, err := protojson.Marshal(env)
-		require.NoError(t, err)
-		path := filepath.Join(dir, name)
-		require.NoError(t, os.WriteFile(path, data, 0o600))
-		return path, data
-	}
+// sign writes a signed attestation of a predicate about a subject and
+// returns its path and its data.
+func (s *evidenceSigner) sign(
+	t *testing.T, name, predicateType string, subject map[string]string, predicate map[string]any,
+) (path string, data []byte) {
+	t.Helper()
+	pred, err := structpb.NewStruct(predicate)
+	require.NoError(t, err)
+	stmt, err := protojson.Marshal(&gointoto.Statement{
+		Type:          "https://in-toto.io/Statement/v1",
+		Subject:       []*gointoto.ResourceDescriptor{{Name: "artifact", Digest: subject}},
+		PredicateType: predicateType,
+		Predicate:     pred,
+	})
+	require.NoError(t, err)
+	env, err := signer.NewSigner().SignStatementToDSSE(stmt, soptions.WithKey(s.signing))
+	require.NoError(t, err)
+	data, err = protojson.Marshal(env)
+	require.NoError(t, err)
+	path = filepath.Join(s.dir, name)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	return path, data
+}
+
+func newEmbedFixture(t *testing.T) *embedFixture {
+	t.Helper()
+	signed := newEvidenceSigner(t)
+	subject := map[string]string{"sha256": embedDigest}
 
 	f := &embedFixture{
-		keys:    []key.PublicKeyProvider{verifyingKey},
+		keys:    signed.keys,
 		subject: &gointoto.ResourceDescriptor{Name: "artifact", Digest: map[string]string{"sha256": embedDigest}},
 		policy: &papi.Policy{
 			Id:   "embed",
@@ -97,8 +117,8 @@ func newEmbedFixture(t *testing.T) *embedFixture {
 			},
 		},
 	}
-	f.scan, f.scanData = sign("scan.json", embedScanType, map[string]any{"findings": 0})
-	f.review, _ = sign("review.json", embedReviewType, map[string]any{"approved": true})
+	f.scan, f.scanData = signed.sign(t, "scan.json", embedScanType, subject, map[string]any{"findings": 0})
+	f.review, _ = signed.sign(t, "review.json", embedReviewType, subject, map[string]any{"approved": true})
 	return f
 }
 
@@ -276,4 +296,71 @@ func TestEmbedChainEvidence(t *testing.T) {
 	statement, err := os.ReadFile("testdata/link1.json")
 	require.NoError(t, err)
 	require.Equal(t, statement, refs(t, res, "t1")["https://example.com/"].GetContent())
+}
+
+// A policy that follows a chain is verified again from its results as any
+// other: the attestation that linked the subjects comes back from the chain
+// link that carries it, and the one the tenet read from its reference.
+func TestVerifyChainAgainFromResults(t *testing.T) {
+	t.Parallel()
+	const (
+		buildType    = "https://example.com/ampel/build/v1"
+		commitDigest = "856314ba21181a746186c24f1647d06e45048964"
+	)
+	evidence := newEvidenceSigner(t)
+	build, _ := evidence.sign(t, "build.json", buildType, map[string]string{"sha256": embedDigest}, map[string]any{"commit": commitDigest})
+	scan, _ := evidence.sign(t, "scan.json", embedScanType, map[string]string{"sha1": commitDigest}, map[string]any{"findings": 0})
+
+	subject := &gointoto.ResourceDescriptor{Name: "artifact", Digest: map[string]string{"sha256": embedDigest}}
+	policy := &papi.Policy{
+		Id:   "chain",
+		Meta: &papi.Meta{},
+		// From the artifact to the commit it was built from
+		Chain: []*papi.ChainLink{{Source: &papi.ChainLink_Predicate{Predicate: &papi.ChainedPredicate{
+			Type:     buildType,
+			Selector: `"sha1:" + predicate.data.commit`,
+		}}}},
+		Tenets: []*papi.Tenet{{
+			Id:         "scanned",
+			Code:       `predicates[0].data.findings == 0`,
+			Predicates: &papi.PredicateSpec{Types: []string{embedScanType}},
+		}},
+	}
+
+	opts := whenTestOptions()
+	opts.AttestationFiles = []string{build, scan}
+	opts.Keys = evidence.keys
+	opts.EmbedEvidence = true
+	ampel, err := New()
+	require.NoError(t, err)
+	first, err := ampel.Verify(t.Context(), opts, policy, subject)
+	require.NoError(t, err)
+	require.Equal(t, papi.StatusPASS, first.GetStatus(), first)
+	result, ok := first.(*papi.Result)
+	require.True(t, ok)
+	require.Len(t, result.GetChain(), 1)
+	require.NotEmpty(t, result.GetChain()[0].GetLink().GetAttestation().GetContent())
+
+	path := filepath.Join(t.TempDir(), "results.intoto.json")
+	require.NoError(t, attest.New().AttestToFile(path, first))
+
+	repo, err := results.New(results.WithPath(path))
+	require.NoError(t, err)
+	ampel, err = New(WithCollector(repo))
+	require.NoError(t, err)
+	opts = whenTestOptions()
+	opts.Keys = evidence.keys
+	second, err := ampel.Verify(t.Context(), opts, policy, subject)
+	require.NoError(t, err)
+	require.Equal(t, papi.StatusPASS, second.GetStatus(), second)
+
+	// The same chain was followed, on the same attestation
+	again, ok := second.(*papi.Result)
+	require.True(t, ok)
+	require.Len(t, again.GetChain(), 1)
+	require.Equal(t,
+		result.GetChain()[0].GetLink().GetAttestation().GetDigest(),
+		again.GetChain()[0].GetLink().GetAttestation().GetDigest(),
+	)
+	require.Equal(t, commitDigest, again.GetChain()[0].GetDestination().GetDigest()["sha1"])
 }
