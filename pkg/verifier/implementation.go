@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/template"
@@ -33,6 +35,7 @@ import (
 	"github.com/policylabs/ampel/pkg/evaluator/cel"
 	"github.com/policylabs/ampel/pkg/evaluator/class"
 	"github.com/policylabs/ampel/pkg/evaluator/evalcontext"
+	"github.com/policylabs/ampel/pkg/evidence"
 	"github.com/policylabs/ampel/pkg/transformer"
 )
 
@@ -263,7 +266,11 @@ func (di *defaultIplementation) GatherAttestations(
 	}
 
 	// Now, query the collector to get all attestations available for the artifact.
-	res, err := agent.FetchAttestationsBySubject(ctx, []attestation.Subject{subject})
+	// When the evidence is to be embedded in the results, the collector is
+	// asked to keep the content of what it reads.
+	res, err := agent.FetchAttestationsBySubject(
+		ctx, []attestation.Subject{subject}, collector.WithKeepContent(opts.EmbedEvidence),
+	)
 	if err != nil {
 		if !errors.Is(err, collector.ErrNoFetcherConfigured) {
 			return nil, fmt.Errorf("collecting attestations: %w", err)
@@ -281,7 +288,7 @@ func (di *defaultIplementation) ParseAttestations(ctx context.Context, opts *Ver
 	// Initialize the attestations set with any passed from the PolicySet verifier.
 	res := opts.Attestations
 
-	parsed, err := envelope.Parsers.ParseFiles(opts.AttestationFiles)
+	parsed, err := parseAttestationFiles(opts.AttestationFiles, opts.EmbedEvidence)
 	if err != nil {
 		return nil, fmt.Errorf("parsing attestations: %w", err)
 	}
@@ -316,10 +323,65 @@ func (di *defaultIplementation) ParseAttestations(ctx context.Context, opts *Ver
 			},
 		}
 		bareEnvelope.Statement = s
+
+		// The evidence is now the statement with the subject it was given:
+		// that is what is kept, so that it reads back as it was evaluated.
+		if opts.EmbedEvidence {
+			if err := envelope.KeepStatement(bareEnvelope); err != nil {
+				return nil, fmt.Errorf("keeping attestation: %w", err)
+			}
+		}
 		res = append(res, bareEnvelope)
 	}
 
 	return res, nil
+}
+
+// parseAttestationFiles parses the attestations in a list of files, each of
+// which may be a directory standing for the files in it. With keep, each
+// attestation keeps the data it was read from as the content of its origin,
+// as a collector does when asked to.
+func parseAttestationFiles(paths []string, keep bool) ([]attestation.Envelope, error) {
+	if !keep {
+		return envelope.Parsers.ParseFiles(paths)
+	}
+	// Parse the files one by one, expanding the directories as the parser
+	// does, to tell which attestation came from which.
+	files := make([]string, 0, len(paths))
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, fmt.Errorf("stat %s: %w", p, err)
+		}
+		if !info.IsDir() {
+			files = append(files, p)
+			continue
+		}
+		entries, err := os.ReadDir(p)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", p, err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				files = append(files, filepath.Join(p, e.Name()))
+			}
+		}
+	}
+
+	ret := []attestation.Envelope{}
+	for _, file := range files {
+		parsed, err := envelope.Parsers.ParseFiles([]string{file})
+		if err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", file, err)
+		}
+		envelope.KeepContent(parsed, data)
+		ret = append(ret, parsed...)
+	}
+	return ret, nil
 }
 
 // AssertResult conducts the final assertion to allow/block based on the
@@ -819,6 +881,7 @@ func (di *defaultIplementation) evaluateChain(
 		if len(lattestation) == 0 && agent != nil {
 			moreatts, err := agent.FetchAttestationsBySubject(
 				ctx, []attestation.Subject{normalizedSubject}, collector.WithQuery(q),
+				collector.WithKeepContent(opts.EmbedEvidence),
 			)
 			if err != nil {
 				return nil, nil, false, fmt.Errorf("collecting attestations: %w", err)
@@ -941,7 +1004,7 @@ func (di *defaultIplementation) evaluateChain(
 				Destination: newResourceDescriptorFromSubject(subjectsList[0]),
 				Link: &papi.ChainedSubjectLink{
 					Type:        string(lattestation[0].GetStatement().GetPredicateType()),
-					Attestation: newResourceDescriptorFromSubject(lattestation[0].GetPredicate().GetOrigin()),
+					Attestation: evidence.Descriptor(lattestation[0].GetPredicate().GetOrigin()),
 					Identities:  goodIds,
 				},
 			},

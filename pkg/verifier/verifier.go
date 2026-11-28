@@ -27,6 +27,7 @@ import (
 	"github.com/policylabs/ampel/pkg/evaluator"
 	"github.com/policylabs/ampel/pkg/evaluator/class"
 	"github.com/policylabs/ampel/pkg/evaluator/evalcontext"
+	"github.com/policylabs/ampel/pkg/evidence"
 )
 
 const (
@@ -104,6 +105,10 @@ func (ampel *Ampel) Verify(
 	if err != nil {
 		return nil, err
 	}
+
+	// Settle what the results carry of the evidence they reference: its
+	// content once per attestation when it is to be embedded, none otherwise.
+	evidence.Record(results, opts.EmbedEvidence)
 
 	// Publish the results (best-effort): the publisher fans them out to the
 	// configured emitters and we intentionally ignore any emitter errors.

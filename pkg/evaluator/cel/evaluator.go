@@ -258,10 +258,8 @@ func (e *Evaluator) ExecTenet(
 			}
 		}
 
-		if pred.GetOrigin() != nil {
-			sref.GetAttestation().Name = pred.GetOrigin().GetName()
-			sref.GetAttestation().Uri = pred.GetOrigin().GetUri()
-			sref.GetAttestation().Digest = pred.GetOrigin().GetDigest()
+		if rd := evidence.Descriptor(pred.GetOrigin()); rd != nil {
+			sref.Attestation = rd
 		}
 
 		statementRefs = append(statementRefs, sref)
