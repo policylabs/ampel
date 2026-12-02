@@ -256,8 +256,8 @@ func WriteStatement(w io.Writer, stmt *intoto.Statement, o Options) error {
 
 // attestAmpel writes an "ampel"-format results attestation. Result
 // and ResultGroup inputs are wrapped into a single-entry ResultSet
-// before serialization so every output is the same shape, compliance
-// summary included.
+// before serialization so every output is the same shape. The set takes
+// the compliance summary of what it wraps, when it has one.
 func attestAmpel(w io.Writer, results papi.Results, o Options) error {
 	switch r := results.(type) {
 	case *papi.Result:
@@ -270,7 +270,7 @@ func attestAmpel(w io.Writer, results papi.Results, o Options) error {
 		if err := rs.Assert(); err != nil {
 			return fmt.Errorf("asserting results set: %w", err)
 		}
-		rs.SummarizeCompliance()
+		rs.Compliance = r.GetCompliance()
 		return writeResultSet(w, rs, o)
 	case *papi.ResultSet:
 		return writeResultSet(w, r, o)
@@ -284,7 +284,7 @@ func attestAmpel(w io.Writer, results papi.Results, o Options) error {
 		if err := rs.Assert(); err != nil {
 			return fmt.Errorf("asserting results set: %w", err)
 		}
-		rs.SummarizeCompliance()
+		rs.Compliance = r.GetCompliance()
 		return writeResultSet(w, rs, o)
 	default:
 		return errors.New("results are not Result, ResultSet or ResultGroup")

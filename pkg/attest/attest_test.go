@@ -236,19 +236,30 @@ func TestAttestAmpel_WrappedInputs(t *testing.T) {
 }
 
 func TestAttestAmpel_WrappedInputsCompliance(t *testing.T) {
-	// The set wrapping a single result or group summarizes its controls,
-	// so the summary is at the same place in every results attestation.
+	// The set wrapping a single result or group takes its compliance
+	// summary, so the summary is at the same place in every results
+	// attestation. What was not summarized stays that way.
 	controls := []*papi.Control{{Framework: "FW", Class: "AC", Id: "01"}}
-	for name, results := range map[string]papi.Results{
-		"result": &papi.Result{
-			Subject: newSubject("deadbeef"), Status: papi.StatusPASS,
-			Meta: &papi.Meta{Controls: controls},
-		},
-		"group": &papi.ResultGroup{
-			Subject: newSubject("deadbeef"), Status: papi.StatusPASS,
-			Meta: &papi.PolicyGroupMeta{Controls: controls},
-		},
-	} {
+	result := &papi.Result{
+		Subject: newSubject("deadbeef"), Status: papi.StatusPASS,
+		Meta: &papi.Meta{Controls: controls},
+	}
+	group := &papi.ResultGroup{
+		Subject: newSubject("deadbeef"), Status: papi.StatusPASS,
+		Meta: &papi.PolicyGroupMeta{Controls: controls},
+	}
+
+	var buf bytes.Buffer
+	if err := New().AttestTo(&buf, result); err != nil {
+		t.Fatalf("AttestTo: %v", err)
+	}
+	if strings.Contains(buf.String(), "compliance") {
+		t.Errorf("a result with no summary was attested with one: %s", buf.String())
+	}
+
+	result.SummarizeCompliance(nil)
+	group.SummarizeCompliance(nil)
+	for name, results := range map[string]papi.Results{"result": result, "group": group} {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			if err := New().AttestTo(&buf, results); err != nil {

@@ -131,25 +131,25 @@ func (ampel *Ampel) verify(
 		if err != nil {
 			return nil, err
 		}
-		return rootResults(opts, summarizeCompliance(res)), nil
+		return rootResults(opts, summarizeCompliance(opts, res)), nil
 	case *papi.PolicySet:
 		rs, err := ampel.VerifySubjectWithPolicySet(ctx, opts, v, subject)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating policy set: %w", err)
 		}
-		return rootResults(opts, summarizeCompliance(rs)), nil
+		return rootResults(opts, summarizeCompliance(opts, rs)), nil
 	case *papi.PolicyGroup:
 		rs, err := ampel.VerifySubjectWithPolicyGroup(ctx, opts, v, subject)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating policy group: %w", err)
 		}
-		return rootResults(opts, summarizeCompliance(rs)), nil
+		return rootResults(opts, summarizeCompliance(opts, rs)), nil
 	case []*papi.PolicySet:
 		rs, err := ampel.verifyPolicySets(ctx, opts, v, subject)
 		if err != nil {
 			return nil, err
 		}
-		return rootResults(opts, summarizeCompliance(rs)), nil
+		return rootResults(opts, summarizeCompliance(opts, rs)), nil
 	default:
 		return nil, fmt.Errorf("did not get a policy or policy set")
 	}
@@ -160,7 +160,11 @@ func (ampel *Ampel) verify(
 // Only the root carries it: the results nested in a set or a group are
 // summarized by it. It runs before the root rule on skips, so a control whose
 // policies all skipped reads as skipped, which is what happened to it.
-func summarizeCompliance(results papi.Results) papi.Results {
+// Nothing is recorded when the ComplianceSummary option is off.
+func summarizeCompliance(opts *VerificationOptions, results papi.Results) papi.Results {
+	if !opts.ComplianceSummary {
+		return results
+	}
 	switch r := results.(type) {
 	case *papi.Result:
 		r.SummarizeCompliance(nil)
@@ -279,6 +283,10 @@ func (ampel *Ampel) verifyPolicySets(
 	// failure fails it, all members skipped skips it, otherwise it passes.
 	if err := merged.Assert(); err != nil {
 		return nil, fmt.Errorf("asserting merged result set: %w", err)
+	}
+
+	if !opts.ComplianceSummary {
+		return merged, nil
 	}
 
 	// The merged set has no meta of its own, so its controls are summarized

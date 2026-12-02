@@ -35,6 +35,11 @@ func TestVerifySummarizesCompliance(t *testing.T) {
 	ctl := func(framework, id, item string) *papi.Control {
 		return &papi.Control{Framework: framework, Class: "AC", Id: id, Item: item}
 	}
+	summarizing := func() *VerificationOptions {
+		o := whenTestOptions()
+		o.ComplianceSummary = true
+		return o
+	}
 	verify := func(t *testing.T, opts *VerificationOptions, material any) papi.Results {
 		t.Helper()
 		ampel, err := New()
@@ -61,7 +66,7 @@ func TestVerifySummarizesCompliance(t *testing.T) {
 
 	t.Run("policy", func(t *testing.T) {
 		t.Parallel()
-		res := verify(t, whenTestOptions(), controlPolicy("p", "true", ctl("FW", "01", "")))
+		res := verify(t, summarizing(), controlPolicy("p", "true", ctl("FW", "01", "")))
 		r, ok := res.(*papi.Result)
 		require.True(t, ok)
 		require.Equal(t, map[string]string{"FW-AC-01": papi.StatusPASS}, statuses(t, r.GetCompliance()))
@@ -69,7 +74,7 @@ func TestVerifySummarizesCompliance(t *testing.T) {
 
 	t.Run("set", func(t *testing.T) {
 		t.Parallel()
-		res := verify(t, whenTestOptions(), &papi.PolicySet{
+		res := verify(t, summarizing(), &papi.PolicySet{
 			Id:   "set",
 			Meta: &papi.PolicySetMeta{Frameworks: framework("FW")},
 			Policies: []*papi.Policy{
@@ -99,7 +104,7 @@ func TestVerifySummarizesCompliance(t *testing.T) {
 
 	t.Run("group", func(t *testing.T) {
 		t.Parallel()
-		res := verify(t, whenTestOptions(), &papi.PolicyGroup{
+		res := verify(t, summarizing(), &papi.PolicyGroup{
 			Id:   "grp",
 			Meta: &papi.PolicyGroupMeta{},
 			Blocks: []*papi.PolicyBlock{{
@@ -120,7 +125,7 @@ func TestVerifySummarizesCompliance(t *testing.T) {
 	// in the merged results.
 	t.Run("merged-sets", func(t *testing.T) {
 		t.Parallel()
-		res := verify(t, whenTestOptions(), []*papi.PolicySet{
+		res := verify(t, summarizing(), []*papi.PolicySet{
 			{
 				Id:       "s1",
 				Meta:     &papi.PolicySetMeta{Frameworks: framework("FW")},
@@ -146,16 +151,46 @@ func TestVerifySummarizesCompliance(t *testing.T) {
 		t.Parallel()
 		p := controlPolicy("p", "true", ctl("FW", "01", ""))
 		p.When.Expression = "false"
-		res := verify(t, whenTestOptions(), p)
+		res := verify(t, summarizing(), p)
 		r, ok := res.(*papi.Result)
 		require.True(t, ok)
 		require.Equal(t, papi.StatusFAIL, r.GetStatus())
 		require.Equal(t, map[string]string{"FW-AC-01": papi.StatusSKIP}, statuses(t, r.GetCompliance()))
 	})
 
+	// With the option off nothing is summarized, merged sets included.
+	t.Run("option-off", func(t *testing.T) {
+		t.Parallel()
+		set := func(id string) *papi.PolicySet {
+			return &papi.PolicySet{
+				Id:       id,
+				Policies: []*papi.Policy{controlPolicy(id+"-p", "true", ctl("FW", "01", ""))},
+			}
+		}
+		for name, material := range map[string]any{
+			"policy": controlPolicy("p", "true", ctl("FW", "01", "")),
+			"set":    set("s"),
+			"sets":   []*papi.PolicySet{set("s1"), set("s2")},
+		} {
+			var summary []*papi.FrameworkSummary
+			switch r := verify(t, whenTestOptions(), material).(type) {
+			case *papi.Result:
+				summary = r.GetCompliance()
+			case *papi.ResultSet:
+				summary = r.GetCompliance()
+			}
+			require.Nil(t, summary, name)
+		}
+	})
+
+	t.Run("default-on", func(t *testing.T) {
+		t.Parallel()
+		require.True(t, NewVerificationOptions().ComplianceSummary)
+	})
+
 	t.Run("no-controls", func(t *testing.T) {
 		t.Parallel()
-		res := verify(t, whenTestOptions(), &papi.PolicySet{
+		res := verify(t, summarizing(), &papi.PolicySet{
 			Id: "set", Policies: []*papi.Policy{gatedPolicy("a", "true")},
 		})
 		rs, ok := res.(*papi.ResultSet)
