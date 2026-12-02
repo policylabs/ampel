@@ -169,8 +169,8 @@ AMPEL supports three result-attestation formats:
 | Format | Predicate Type | Description |
 |---|---|---|
 | `ampel` | `https://carabiner.dev/ampel/resultset/v0` | The full ampel ResultSet — every assertion, control and identity. Designed to be re-ingested as evidence for further policies. |
-| `vsa` | `https://slsa.dev/verification_summary/v1` | A SLSA Verification Summary Attestation. Maps the evaluation status to a VerificationResult and lifts SLSA controls to VerifiedLevels. |
-| `svr` | `https://in-toto.io/attestation/svr/v0.1` | A Simple Verification Result. Compact pass/fail summary with property labels. |
+| `vsa` | `https://slsa.dev/verification_summary/v1` | A SLSA Verification Summary Attestation. Maps the evaluation status to a VerificationResult and lifts the controls that passed to VerifiedLevels. |
+| `svr` | `https://in-toto.io/attestation/svr/v0.1` | A Simple Verification Result. Compact pass/fail summary with the controls that passed as property labels. |
 
 The default file format is `ampel`; stdout defaults to the `tty`
 human-friendly view.

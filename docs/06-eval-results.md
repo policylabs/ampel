@@ -123,6 +123,17 @@ the set or the group), not to the results nested in it, and only when a
 control is bound. It is on by default: `--compliance-summary=false` leaves
 it out (the `ComplianceSummary` verification option).
 
+The `vsa` and `svr` formats claim their controls from this summary: a
+control becomes a verified level of a VSA, or a property of an SVR, when
+its status is `PASS`. A policy that passed does not earn a control that
+another policy bound to it failed. They work the summary out themselves
+when the results carry none, so turning it off does not change what they
+claim.
+
+When a set chains to other subjects, a VSA reports what was verified on
+them as dependency levels: each of those subjects counts once towards
+every control that passed on it.
+
 ## Embedding the Evidence
 
 The results reference each attestation a policy was evaluated on by where it
