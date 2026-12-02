@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
-	"strings"
 
 	v1 "github.com/in-toto/attestation/go/predicates/vsa/v1"
 	gointoto "github.com/in-toto/attestation/go/v1"
@@ -36,11 +34,11 @@ const (
 //
 // The VerificationResult on the VSA is mapped from the PolicySet
 // assessment status, and the VerifiedLevels list is taken from the
-// controls advertised by the policies; SLSA-track controls
-// additionally set the VSA's slsaVersion. Dependency levels are
-// computed by extracting the results of policies chained to a
-// different subject — those policies are expected to have their own
-// controls section, defining the level they check.
+// compliance summary of the results: the controls that passed, counting
+// everything bound to each one. SLSA-track controls additionally set the
+// VSA's slsaVersion. Dependency levels are computed from the results of
+// policies chained to a different subject — those policies are expected
+// to have their own controls section, defining the level they check.
 // ErrSkippedResult is returned when asked to attest a verification summary
 // for a result whose policies did not apply to the subject. Nothing was
 // verified, so there is no PASSED or FAILED to report.
@@ -98,7 +96,6 @@ func writeVSAFromResultSet(w io.Writer, set *papi.ResultSet, o Options) error {
 		}
 	}
 
-	var verifiedSomeSlsa bool
 	for _, r := range set.Results {
 		for _, er := range r.EvalResults {
 			for _, stRef := range er.GetStatements() {
@@ -107,33 +104,21 @@ func writeVSAFromResultSet(w io.Writer, set *papi.ResultSet, o Options) error {
 				}
 			}
 		}
+	}
 
-		// Collect the levels advertised by passing policies.
-		if r.GetStatus() != papi.StatusPASS {
-			continue
-		}
-		for _, ctl := range r.GetMeta().GetControls() {
-			if ctl.Id == "" {
-				continue
-			}
-			label := strings.ReplaceAll(ctl.Label(), "-", "_")
-
-			// Only SLSA-track controls set the VSA's slsaVersion; controls
-			// from other frameworks still contribute their namespaced label.
-			if strings.HasPrefix(label, "SLSA_") {
-				verifiedSomeSlsa = true
-			}
-
-			// Add the level to the verified levels when the result subject
-			// matches the policyset subject. Otherwise treat the policyset as
-			// chained to verify dependencies.
-			if attestation.SubjectsMatch(set.GetSubject(), r.GetSubject()) {
-				if !slices.Contains(vsaData.VerifiedLevels, label) {
-					vsaData.VerifiedLevels = append(vsaData.VerifiedLevels, label)
-				}
-			} else {
-				depLevels[label]++
-			}
+	// The levels are the controls that passed. Those of the policies
+	// evaluated on the subject of the set are its verified levels. A
+	// policy evaluated on another subject verified a dependency the set
+	// chained to: each dependency counts once towards every level its
+	// controls passed.
+	own, dependencies := setComplianceBySubject(set)
+	vsaData.VerifiedLevels = passedControls(own)
+	verifiedSomeSlsa := hasSLSAControl(vsaData.VerifiedLevels)
+	for _, summary := range dependencies {
+		labels := passedControls(summary)
+		verifiedSomeSlsa = verifiedSomeSlsa || hasSLSAControl(labels)
+		for _, label := range labels {
+			depLevels[label]++
 		}
 	}
 	if len(depLevels) > 0 {
@@ -174,20 +159,9 @@ func writeVSAFromResult(w io.Writer, result *papi.Result, o Options) error {
 		}
 	}
 
-	var verifiedSomeSlsa bool
-	for _, ctl := range result.GetMeta().GetControls() {
-		if ctl.Id == "" {
-			continue
-		}
-		label := strings.ReplaceAll(ctl.Label(), "-", "_")
-
-		// Only SLSA-track controls set the VSA's slsaVersion; controls
-		// from other frameworks still contribute their namespaced label.
-		if strings.HasPrefix(label, "SLSA_") {
-			verifiedSomeSlsa = true
-		}
-		vsaData.VerifiedLevels = append(vsaData.VerifiedLevels, label)
-	}
+	// The verified levels are the controls of the policy that passed.
+	vsaData.VerifiedLevels = passedControls(resultCompliance(result))
+	verifiedSomeSlsa := hasSLSAControl(vsaData.VerifiedLevels)
 
 	inputs := []attestation.Subject{}
 	for _, er := range result.EvalResults {

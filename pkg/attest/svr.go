@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
-	"strings"
 
 	svrpred "github.com/in-toto/attestation/go/predicates/svr/v01"
 	gointoto "github.com/in-toto/attestation/go/v1"
@@ -58,20 +56,8 @@ func writeSVRFromResultSet(w io.Writer, set *papi.ResultSet, o Options) error {
 		Properties:  []string{},
 	}
 
-	for _, r := range set.Results {
-		if r.GetStatus() != papi.StatusPASS {
-			continue
-		}
-		for _, ctl := range r.GetMeta().GetControls() {
-			if ctl.Id == "" {
-				continue
-			}
-			label := strings.ReplaceAll(ctl.Label(), "-", "_")
-			if !slices.Contains(svrData.Properties, label) {
-				svrData.Properties = append(svrData.Properties, label)
-			}
-		}
-	}
+	// The properties are the controls that passed
+	svrData.Properties = passedControls(setCompliance(set))
 
 	return writeSVRStatement(w, set.GetSubject(), svrData, o)
 }
@@ -91,15 +77,8 @@ func writeSVRFromResult(w io.Writer, result *papi.Result, o Options) error {
 		Properties:  []string{},
 	}
 
-	for _, ctl := range result.GetMeta().GetControls() {
-		if ctl.Id == "" {
-			continue
-		}
-		label := strings.ReplaceAll(ctl.Label(), "-", "_")
-		if !slices.Contains(svrData.Properties, label) {
-			svrData.Properties = append(svrData.Properties, label)
-		}
-	}
+	// The properties are the controls of the policy that passed
+	svrData.Properties = passedControls(resultCompliance(result))
 
 	return writeSVRStatement(w, result.GetSubject(), svrData, o)
 }
