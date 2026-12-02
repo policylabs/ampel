@@ -198,6 +198,10 @@ func (o *verifyOptions) AddFlags(cmd *cobra.Command) {
 		&o.EmbedEvidence, "embed-evidence", o.EmbedEvidence, "record the attestations evaluated in the results, to verify again from them with a results: collector",
 	)
 
+	cmd.PersistentFlags().BoolVar(
+		&o.ComplianceSummary, "compliance-summary", verifier.DefaultVerificationOptions.ComplianceSummary, "record in the results the summary of the framework controls evaluated",
+	)
+
 	cmd.PersistentFlags().StringVar(
 		&o.AttestFormat, "attest-format", verifier.DefaultVerificationOptions.AttestFormat, fmt.Sprintf("format used when attest-results is true %v", verifier.ResultsAttestationFormats),
 	)

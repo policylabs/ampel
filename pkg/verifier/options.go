@@ -67,6 +67,13 @@ type VerificationOptions struct {
 	// directly keep the content in every reference.
 	EmbedEvidence bool
 
+	// ComplianceSummary records in the results the summary of the framework
+	// controls the evaluation exercised and the status each one ended in.
+	// On by default. Verify writes it to the results of the material it was
+	// asked to evaluate; the results of calling VerifySubjectWith* directly
+	// have none.
+	ComplianceSummary bool
+
 	// SetExitCode sets a non-zero exit code on artifact verification
 	SetExitCode bool
 
@@ -172,6 +179,9 @@ var DefaultVerificationOptions = VerificationOptions{
 
 	// By default, we attesta results in the ampel format
 	AttestFormat: "ampel",
+
+	// Summarize the framework controls in the results
+	ComplianceSummary: true,
 
 	// Don't do LazyBlockEval by default
 	LazyBlockEval: false,

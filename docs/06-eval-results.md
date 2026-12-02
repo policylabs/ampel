@@ -81,6 +81,48 @@ The attestation is written to the file specified with `--results-path`
   a minimal in-toto predicate (`https://in-toto.io/attestation/svr/v0.1`)
   that captures the verdict without the evaluation detail.
 
+## The Compliance Summary
+
+Policies, groups and blocks can be bound to the controls of a framework.
+The results carry a summary of them in `compliance`, so a reader does not
+have to open each policy to learn which controls were evaluated and how
+each one ended:
+
+```json
+"compliance": [
+  {
+    "framework": {
+      "id": "OSPS",
+      "definition": { "uri": "https://example.com/osps-baseline.gemara.yaml" }
+    },
+    "controls": [
+      {
+        "control": { "id": "03", "framework": "OSPS", "class": "AC" },
+        "status": "FAIL",
+        "items": [
+          { "id": "01", "status": "PASS", "policies": ["branch-protection"] },
+          { "id": "02", "status": "FAIL", "policies": ["branch-deletion"] }
+        ]
+      }
+    ]
+  }
+]
+```
+
+- Frameworks are told apart by their definition: framework references
+  sharing a definition URI are one framework, whatever id each one uses.
+  Without a definition they are grouped by id, then by name.
+- A control fails when any policy bound to it failed, soft fails when any
+  soft failed, and passes otherwise. It is skipped only when every policy
+  bound to it was.
+- Items of a control (the `01` in `OSPS-AC-03.01`) are broken down inside
+  their control and count towards its status.
+
+The summary is written to the results of what was verified (the policy,
+the set or the group), not to the results nested in it, and only when a
+control is bound. It is on by default: `--compliance-summary=false` leaves
+it out (the `ComplianceSummary` verification option).
+
 ## Embedding the Evidence
 
 The results reference each attestation a policy was evaluated on by where it
