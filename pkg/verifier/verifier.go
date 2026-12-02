@@ -131,28 +131,49 @@ func (ampel *Ampel) verify(
 		if err != nil {
 			return nil, err
 		}
-		return rootResults(opts, res), nil
+		return rootResults(opts, summarizeCompliance(res)), nil
 	case *papi.PolicySet:
 		rs, err := ampel.VerifySubjectWithPolicySet(ctx, opts, v, subject)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating policy set: %w", err)
 		}
-		return rootResults(opts, rs), nil
+		return rootResults(opts, summarizeCompliance(rs)), nil
 	case *papi.PolicyGroup:
 		rs, err := ampel.VerifySubjectWithPolicyGroup(ctx, opts, v, subject)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating policy group: %w", err)
 		}
-		return rootResults(opts, rs), nil
+		return rootResults(opts, summarizeCompliance(rs)), nil
 	case []*papi.PolicySet:
 		rs, err := ampel.verifyPolicySets(ctx, opts, v, subject)
 		if err != nil {
 			return nil, err
 		}
-		return rootResults(opts, rs), nil
+		return rootResults(opts, summarizeCompliance(rs)), nil
 	default:
 		return nil, fmt.Errorf("did not get a policy or policy set")
 	}
+}
+
+// summarizeCompliance records in the results of the material the verifier
+// was asked to evaluate the summary of the framework controls it exercised.
+// Only the root carries it: the results nested in a set or a group are
+// summarized by it. It runs before the root rule on skips, so a control whose
+// policies all skipped reads as skipped, which is what happened to it.
+func summarizeCompliance(results papi.Results) papi.Results {
+	switch r := results.(type) {
+	case *papi.Result:
+		r.SummarizeCompliance(nil)
+	case *papi.ResultSet:
+		// A set that already has a summary merges several sets and was
+		// summarized with the frameworks of all of them.
+		if r.GetCompliance() == nil {
+			r.SummarizeCompliance()
+		}
+	case *papi.ResultGroup:
+		r.SummarizeCompliance(nil)
+	}
+	return results
 }
 
 // ErrAllSkipped is the failure of a root evaluation in which nothing was
@@ -240,6 +261,7 @@ func (ampel *Ampel) verifyPolicySets(
 		Subject:   subjectDescriptor(subject),
 		DateStart: timestamppb.Now(),
 	}
+	var frameworks []*papi.FrameworkRef
 	for i, set := range sets {
 		set = selectPolicies(set, opts.Policies)
 		rs, err := ampel.VerifySubjectWithPolicySet(ctx, opts, set, subject)
@@ -249,6 +271,7 @@ func (ampel *Ampel) verifyPolicySets(
 		if len(sets) == 1 {
 			return rs, nil
 		}
+		frameworks = append(frameworks, set.GetMeta().GetFrameworks()...)
 		merged.Results = append(merged.Results, rs.GetResults()...)
 		merged.Groups = append(merged.Groups, rs.GetGroups()...)
 	}
@@ -257,6 +280,17 @@ func (ampel *Ampel) verifyPolicySets(
 	if err := merged.Assert(); err != nil {
 		return nil, fmt.Errorf("asserting merged result set: %w", err)
 	}
+
+	// The merged set has no meta of its own, so its controls are summarized
+	// against the frameworks of every set. This is where two sets naming
+	// one framework definition with different ids come together.
+	summary := &papi.ResultSet{
+		Meta:    &papi.PolicySetMeta{Frameworks: frameworks},
+		Results: merged.GetResults(),
+		Groups:  merged.GetGroups(),
+	}
+	summary.SummarizeCompliance()
+	merged.Compliance = summary.GetCompliance()
 	return merged, nil
 }
 

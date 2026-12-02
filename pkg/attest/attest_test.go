@@ -235,6 +235,45 @@ func TestAttestAmpel_WrappedInputs(t *testing.T) {
 	}
 }
 
+func TestAttestAmpel_WrappedInputsCompliance(t *testing.T) {
+	// The set wrapping a single result or group summarizes its controls,
+	// so the summary is at the same place in every results attestation.
+	controls := []*papi.Control{{Framework: "FW", Class: "AC", Id: "01"}}
+	for name, results := range map[string]papi.Results{
+		"result": &papi.Result{
+			Subject: newSubject("deadbeef"), Status: papi.StatusPASS,
+			Meta: &papi.Meta{Controls: controls},
+		},
+		"group": &papi.ResultGroup{
+			Subject: newSubject("deadbeef"), Status: papi.StatusPASS,
+			Meta: &papi.PolicyGroupMeta{Controls: controls},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := New().AttestTo(&buf, results); err != nil {
+				t.Fatalf("AttestTo: %v", err)
+			}
+			var stmt struct {
+				Predicate struct {
+					Compliance []struct {
+						Controls []struct {
+							Status string `json:"status"`
+						} `json:"controls"`
+					} `json:"compliance"`
+				} `json:"predicate"`
+			}
+			if err := json.Unmarshal(buf.Bytes(), &stmt); err != nil {
+				t.Fatalf("unmarshaling output: %v", err)
+			}
+			got := stmt.Predicate.Compliance
+			if len(got) != 1 || len(got[0].Controls) != 1 || got[0].Controls[0].Status != papi.StatusPASS {
+				t.Errorf("compliance = %+v, want one framework with one passing control", got)
+			}
+		})
+	}
+}
+
 func TestAttestVSA_ResultGroupNotSupported(t *testing.T) {
 	grp := &papi.ResultGroup{Status: papi.StatusPASS}
 	err := New().AttestTo(&bytes.Buffer{}, grp, WithFormat("vsa"))
