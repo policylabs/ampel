@@ -4,7 +4,6 @@
 package verifier
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/policylabs/collector"
 	"github.com/policylabs/signer/key"
 
-	"github.com/policylabs/ampel/pkg/oscal"
 	"github.com/policylabs/ampel/pkg/publisher"
 	publisherdrivers "github.com/policylabs/ampel/pkg/publisher/drivers"
 )
@@ -24,13 +22,6 @@ var ErrMissingAttestations = errors.New("required attestations missing to verify
 // attestations are unsigned, or signed with keys the verifier does not hold.
 var ErrUnverifiedAttestations = errors.New("no verified attestations available to evaluate the policy")
 
-type AmpelStatusChecker interface {
-	GatherResults(context.Context, *StatusOptions, attestation.Subject) ([]attestation.Envelope, error)
-	ParseAttestedResults(context.Context, *StatusOptions, []attestation.Envelope) ([]attestation.Predicate, error)
-	CheckIdentities(*StatusOptions, []attestation.Envelope) (bool, error)
-	ComputeComplianceStatus(*oscal.Catalog, []attestation.Predicate) (*Status, error)
-}
-
 func New(opts ...fnOpt) (*Ampel, error) {
 	agent, err := collector.New()
 	if err != nil {
@@ -38,7 +29,6 @@ func New(opts ...fnOpt) (*Ampel, error) {
 	}
 	ampel := &Ampel{
 		impl:      &defaultIplementation{},
-		checker:   &defaultStatusChecker{},
 		Collector: agent,
 		publisher: publisher.New(),
 	}
@@ -137,7 +127,6 @@ var WithDefaultPublishers = func(load bool) fnOpt {
 // Ampel is the attestation verifier
 type Ampel struct {
 	impl      AmpelVerifier
-	checker   AmpelStatusChecker
 	Collector *collector.Agent
 	publisher *publisher.Publisher
 }
