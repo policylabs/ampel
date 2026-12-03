@@ -213,7 +213,7 @@ require (
 	github.com/policylabs/attestation v0.3.1-0.20261128004528-b7a004636137
 	github.com/policylabs/collector v0.4.3-0.20261128205211-7d5dc29279fa
 	github.com/policylabs/policy v0.6.1-0.20261202205008-3ff625e4e4d9
-	github.com/policylabs/predicates v0.6.0
+	github.com/policylabs/predicates v0.6.1
 	github.com/policylabs/signer v0.7.0
 	github.com/regclient/regclient v0.11.7 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
