@@ -173,6 +173,8 @@ github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSs
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
+github.com/defenseunicorns/go-oscal v0.7.2 h1:nsokNYpDAopub3R0QQOKQuH28jfm62iA4NPy68bIQFA=
+github.com/defenseunicorns/go-oscal v0.7.2/go.mod h1:2VGbt7jOZ8VfcmWg7Mg9m9NKpLtl/LXAqTWDzcH0qms=
 github.com/digitorus/pkcs7 v0.0.0-20230713084857-e76b763bdc49/go.mod h1:SKVExuS+vpu2l9IoOc0RwqE7NYnb0JlcFHFnEJkVDzc=
 github.com/digitorus/pkcs7 v0.0.0-20250730155240-ffadbf3f398c h1:g349iS+CtAvba7i0Ee9EP1TlTZ9w+UncBY6HSmsFZa0=
 github.com/digitorus/pkcs7 v0.0.0-20250730155240-ffadbf3f398c/go.mod h1:mCGGmWkOQvEuLdIRfPIpXViBfpWto4AhwtJlAvo62SQ=
@@ -204,6 +206,8 @@ github.com/fsnotify/fsnotify v1.4.9/go.mod h1:znqG4EE+3YCdAaPaxE2ZRY/06pZUdp0tY4
 github.com/fsnotify/fsnotify v1.5.4/go.mod h1:OVB6XrOHzAwXMpEM7uPOzcehqUV2UqJxmVXmkdnm1bU=
 github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
+github.com/gemaraproj/go-gemara v0.13.0 h1:RE182eh+Cb8mj0AASIu5mOlLva/cZ8u9eGaq+KJ9OJE=
+github.com/gemaraproj/go-gemara v0.13.0/go.mod h1:IkLkFDEHnEtXfLBmPF4Usa7cWED1EakoXE254607ptA=
 github.com/github/smimesign v0.2.0 h1:Hho4YcX5N1I9XNqhq0fNx0Sts8MhLonHd+HRXVGNjvk=
 github.com/github/smimesign v0.2.0/go.mod h1:iZiiwNT4HbtGRVqCQu7uJPEZCuEE5sfSSttcnePkDl4=
 github.com/gliderlabs/ssh v0.3.8 h1:a4YXD1V7xMF9g5nTkdfnja3Sxy1PVDCj1Zg4Wb8vY6c=
@@ -472,6 +476,8 @@ github.com/policylabs/attestation v0.3.1-0.20261128004528-b7a004636137 h1:yh92Q8
 github.com/policylabs/attestation v0.3.1-0.20261128004528-b7a004636137/go.mod h1:z5gJ2M2aAkByYxMLqoOIY31KvAOIX+Ys4ZW2HavM3/o=
 github.com/policylabs/collector v0.4.3-0.20261128205211-7d5dc29279fa h1:WZdCU09mcvzGgy8omDIGBS5lDuGenDghleo/HS12XSU=
 github.com/policylabs/collector v0.4.3-0.20261128205211-7d5dc29279fa/go.mod h1:t7NIJ+sZ/AuEoTKcxCcbFJFKdyuPQzSOZ/cRhiiCDgI=
+github.com/policylabs/compliance v0.0.0-20261203045917-df1a0deb2b1f h1:+Ix2buuH/ZMS588FCHqgz6UKqFtMCjDKQt+irZOE1Uo=
+github.com/policylabs/compliance v0.0.0-20261203045917-df1a0deb2b1f/go.mod h1:lupEflo/RRskkxvSHvC17DG2XUiw+KNO7nuhhBFJd74=
 github.com/policylabs/policy v0.6.1-0.20261202205008-3ff625e4e4d9 h1:8EEpeXCuRpHXPjDHtsIqT+AvDMz4Ya36pOd+5JsqpDk=
 github.com/policylabs/policy v0.6.1-0.20261202205008-3ff625e4e4d9/go.mod h1:xEnJJ0PBBlWmDJxeqSgk3AgDfQQMvDZA6UY5ZpernIY=
 github.com/policylabs/predicates v0.6.1 h1:hMb1mO/LMnPrTwWHgUYu9v9q2fFLpjZWFdK+CVH+2Ac=

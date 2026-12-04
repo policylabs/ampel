@@ -1,0 +1,57 @@
+title: |
+  Test Framework
+metadata:
+  id: test-framework
+  type: ControlCatalog
+  gemara-version: "1.2.0"
+  version: v1
+  description: |
+    A framework to test compliance checks with.
+  author:
+    id: tests
+    name: Test Authors
+    type: Human
+  applicability-groups:
+    - id: basic
+      title: Basic
+      description: for any project
+    - id: strict
+      title: Strict
+      description: for projects with users
+groups:
+  - id: AC
+    title: Access Control
+    description: |
+      Who may do what.
+controls:
+  - id: TEST-AC-01
+    title: |
+      Use MFA
+    objective: |
+      Reduce the risk of account compromise.
+    group: AC
+    assessment-requirements:
+      - id: TEST-AC-01.01
+        text: |
+          The system MUST require MFA.
+        applicability:
+          - basic
+          - strict
+      - id: TEST-AC-01.02
+        text: |
+          The system MUST require phishing resistant MFA.
+        applicability:
+          - strict
+  - id: TEST-AC-02
+    title: |
+      Protect the main branch
+    objective: |
+      Keep unreviewed changes out.
+    group: AC
+    assessment-requirements:
+      - id: TEST-AC-02.01
+        text: |
+          The system MUST protect the main branch.
+        applicability:
+          - basic
+          - strict

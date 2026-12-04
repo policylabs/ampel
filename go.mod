@@ -27,9 +27,17 @@ require (
 	sigs.k8s.io/release-utils v0.12.5
 )
 
-require github.com/carabiner-dev/model-signing v0.2.0
+require (
+	github.com/carabiner-dev/model-signing v0.2.0
+	github.com/policylabs/compliance v0.0.0-20261203045917-df1a0deb2b1f
+)
 
-require go.opentelemetry.io/otel/log v1.47.0 // indirect
+require (
+	github.com/defenseunicorns/go-oscal v0.7.2 // indirect
+	github.com/gemaraproj/go-gemara v0.13.0 // indirect
+	github.com/goccy/go-yaml v1.19.2 // indirect
+	go.opentelemetry.io/otel/log v1.47.0 // indirect
+)
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
