@@ -75,6 +75,7 @@ func New() *cobra.Command {
 		fmt.Sprintf("the logging verbosity, either %s", log.LevelNames()),
 	)
 	addVerify(rootCmd)
+	addCompliance(rootCmd)
 	rootCmd.AddCommand(version.WithFont("doom"))
 	return rootCmd
 }
