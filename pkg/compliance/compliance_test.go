@@ -4,6 +4,8 @@
 package compliance
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -97,6 +99,34 @@ func parse(t *testing.T, path string, verified bool) attestation.Envelope {
 	require.NoError(t, err)
 	require.Len(t, envelopes, 1)
 	return &verifiedEnvelope{Envelope: envelopes[0], verified: verified}
+}
+
+// newChecker returns a checker with the collectors given.
+func newChecker(t *testing.T, repos ...attestation.Repository) *Checker {
+	t.Helper()
+	c, err := New(WithCollectors(repos...))
+	require.NoError(t, err)
+	return c
+}
+
+// fakeRepository is a repository that returns the attestations it holds
+// for any subject, and records the query it was asked with.
+type fakeRepository struct {
+	envelopes []attestation.Envelope
+	err       error
+	query     *attestation.Query
+}
+
+func (r *fakeRepository) Fetch(_ context.Context, opts attestation.FetchOptions) ([]attestation.Envelope, error) {
+	r.query = opts.Query
+	return r.envelopes, r.err
+}
+
+func (r *fakeRepository) FetchBySubject(
+	_ context.Context, opts attestation.FetchOptions, _ []attestation.Subject,
+) ([]attestation.Envelope, error) {
+	r.query = opts.Query
+	return r.envelopes, r.err
 }
 
 // statuses flattens a report to the status of each control.
@@ -212,7 +242,7 @@ func TestCheck(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(opts)
 			}
-			status, err := New().Check(t.Context(), opts, frameworkPath, subject)
+			status, err := newChecker(t).Check(t.Context(), opts, frameworkPath, subject)
 			require.NoError(t, err)
 			require.Empty(t, status.Rejected)
 			require.Equal(t, tc.status, status.Report.Status)
@@ -230,13 +260,13 @@ func TestCheckSubject(t *testing.T) {
 	path := attestTo(t, "ampel", policyResult("branches", papi.StatusPASS, "AC-02"))
 	other := &gointoto.ResourceDescriptor{Digest: map[string]string{"sha256": "bbbb"}}
 
-	status, err := New().Check(t.Context(), &Options{ResultFiles: []string{path}, AdmitUnverified: true}, frameworkPath, other)
+	status, err := newChecker(t).Check(t.Context(), &Options{ResultFiles: []string{path}, AdmitUnverified: true}, frameworkPath, other)
 	require.NoError(t, err)
 	require.Equal(t, fwk.StatusNotEvaluated, statuses(status.Report)["TEST-AC-02"])
 	require.Len(t, status.Report.OtherSubjects, 1)
 
 	for _, none := range []attestation.Subject{nil, &gointoto.ResourceDescriptor{Name: "app"}} {
-		_, err = New().Check(t.Context(), &Options{}, frameworkPath, none)
+		_, err = newChecker(t).Check(t.Context(), &Options{}, frameworkPath, none)
 		require.ErrorIs(t, err, ErrNoSubject)
 	}
 }
@@ -310,7 +340,7 @@ func TestAdmission(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			status, err := New().Check(t.Context(), tc.opts(t), frameworkPath, subject)
+			status, err := newChecker(t).Check(t.Context(), tc.opts(t), frameworkPath, subject)
 			require.NoError(t, err)
 			if tc.rejected == "" {
 				require.Empty(t, status.Rejected)
@@ -324,7 +354,7 @@ func TestAdmission(t *testing.T) {
 		})
 	}
 
-	_, err := New().Check(t.Context(), &Options{IdentityStrings: []string{"nonsense"}}, frameworkPath, subject)
+	_, err := newChecker(t).Check(t.Context(), &Options{IdentityStrings: []string{"nonsense"}}, frameworkPath, subject)
 	require.Error(t, err)
 }
 
@@ -332,7 +362,7 @@ func TestAdmission(t *testing.T) {
 func TestEvidenceSignature(t *testing.T) {
 	t.Parallel()
 	path := attestTo(t, "ampel", policyResult("branches", papi.StatusPASS, "AC-02"))
-	status, err := New().Check(t.Context(), &Options{
+	status, err := newChecker(t).Check(t.Context(), &Options{
 		Results: []attestation.Envelope{parse(t, path, true)},
 	}, frameworkPath, subject)
 	require.NoError(t, err)
@@ -355,7 +385,7 @@ func TestNotResults(t *testing.T) {
 }`), 0o600))
 	results := attestTo(t, "ampel", policyResult("branches", papi.StatusPASS, "AC-02"))
 
-	status, err := New().Check(t.Context(), &Options{
+	status, err := newChecker(t).Check(t.Context(), &Options{
 		ResultFiles: []string{path, results}, AdmitUnverified: true,
 	}, frameworkPath, subject)
 	require.NoError(t, err)
@@ -396,7 +426,7 @@ func TestFrameworkOptions(t *testing.T) {
 	check := func(mutate func(*Options)) *fwk.Report {
 		opts := &Options{ResultFiles: []string{path}, AdmitUnverified: true}
 		mutate(opts)
-		status, err := New().Check(t.Context(), opts, frameworkPath, subject)
+		status, err := newChecker(t).Check(t.Context(), opts, frameworkPath, subject)
 		require.NoError(t, err)
 		return status.Report
 	}
@@ -418,17 +448,119 @@ func TestFrameworkOptions(t *testing.T) {
 	report = check(func(o *Options) { o.Profile = "strict"; o.FrameworkURI = uri })
 	require.Equal(t, "strict", report.Profile)
 
-	_, err := New().Check(t.Context(), &Options{Profile: "nope"}, frameworkPath, subject)
+	_, err := newChecker(t).Check(t.Context(), &Options{Profile: "nope"}, frameworkPath, subject)
 	require.ErrorIs(t, err, fwk.ErrUnknownProfile)
-	_, err = New().Check(t.Context(), &Options{}, "testdata/missing.yaml", subject)
+	_, err = newChecker(t).Check(t.Context(), &Options{}, "testdata/missing.yaml", subject)
 	require.Error(t, err)
 
 	// A framework already loaded
 	framework, err := loader.Load(t.Context(), frameworkPath)
 	require.NoError(t, err)
-	status, err := New().CheckFramework(t.Context(), nil, framework, subject)
+	status, err := newChecker(t).CheckFramework(t.Context(), nil, framework, subject)
 	require.NoError(t, err)
 	require.Equal(t, fwk.StatusFail, status.Report.Status)
-	_, err = New().CheckFramework(t.Context(), nil, nil, subject)
+	_, err = newChecker(t).CheckFramework(t.Context(), nil, nil, subject)
 	require.Error(t, err)
+}
+
+// Results are fetched from the collectors by the subject of the check.
+func TestCheckCollectors(t *testing.T) {
+	t.Parallel()
+	passed := func(t *testing.T, id string) string {
+		t.Helper()
+		return attestTo(t, "ampel", policyResult("policy-"+id, papi.StatusPASS, "AC-"+id))
+	}
+
+	t.Run("fetched", func(t *testing.T) {
+		t.Parallel()
+		repo := &fakeRepository{envelopes: []attestation.Envelope{
+			parse(t, passed(t, "01"), true), parse(t, passed(t, "02"), true),
+		}}
+		status, err := newChecker(t, repo).Check(t.Context(), &Options{}, frameworkPath, subject)
+		require.NoError(t, err)
+		require.Equal(t, fwk.StatusPass, status.Report.Status)
+		require.Empty(t, status.Rejected)
+		// The collectors are asked for results only
+		require.NotNil(t, repo.query)
+		require.Len(t, repo.query.Filters, 1)
+	})
+
+	// Results handed over and results fetched are read together
+	t.Run("fetched-and-handed", func(t *testing.T) {
+		t.Parallel()
+		repo := &fakeRepository{envelopes: []attestation.Envelope{parse(t, passed(t, "01"), true)}}
+		status, err := newChecker(t, repo).Check(t.Context(), &Options{
+			ResultFiles: []string{passed(t, "02")}, AdmitUnverified: true,
+		}, frameworkPath, subject)
+		require.NoError(t, err)
+		require.Equal(t, fwk.StatusPass, status.Report.Status)
+	})
+
+	// Admitting unverified results is for those handed over: what is
+	// fetched is not read without a verified signature.
+	t.Run("fetched-unverified", func(t *testing.T) {
+		t.Parallel()
+		repo := &fakeRepository{envelopes: []attestation.Envelope{
+			parse(t, passed(t, "01"), true), parse(t, passed(t, "02"), false),
+		}}
+		status, err := newChecker(t, repo).Check(
+			t.Context(), &Options{AdmitUnverified: true}, frameworkPath, subject,
+		)
+		require.NoError(t, err)
+		require.Equal(t, fwk.StatusFail, status.Report.Status)
+		require.Equal(t, fwk.StatusNotEvaluated, statuses(status.Report)["TEST-AC-02"])
+		require.Len(t, status.Rejected, 1)
+		require.Equal(t, ReasonUnverified, status.Rejected[0].Reason)
+	})
+
+	// With identities pinned the signer of what is fetched has to match
+	t.Run("fetched-identity", func(t *testing.T) {
+		t.Parallel()
+		repo := &fakeRepository{envelopes: []attestation.Envelope{
+			parse(t, passed(t, "01"), true), parse(t, passed(t, "02"), true),
+		}}
+		another := &sapi.Identity{
+			Sigstore: &sapi.IdentitySigstore{Issuer: "https://accounts.example.com", Identity: "eve@example.com"},
+		}
+		status, err := newChecker(t, repo).Check(
+			t.Context(), &Options{IdentityStrings: []string{another.Spec()}}, frameworkPath, subject,
+		)
+		require.NoError(t, err)
+		require.Len(t, status.Rejected, 2)
+		require.Equal(t, ReasonIdentity, status.Rejected[0].Reason)
+	})
+
+	// A repository holds more than results about a subject: the rest is
+	// left aside and not reported as rejected.
+	t.Run("not-results", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "other.json")
+		require.NoError(t, os.WriteFile(path, []byte(`{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{"name": "app", "digest": {"sha256": "aaaa"}}],
+  "predicateType": "https://example.com/other/v1",
+  "predicate": {"hello": "world"}
+}`), 0o600))
+		other := parse(t, path, true)
+		repo := &fakeRepository{envelopes: []attestation.Envelope{
+			other, parse(t, passed(t, "01"), true), parse(t, passed(t, "02"), true),
+		}}
+		status, err := newChecker(t, repo).Check(t.Context(), &Options{}, frameworkPath, subject)
+		require.NoError(t, err)
+		require.Equal(t, fwk.StatusPass, status.Report.Status)
+		require.Empty(t, status.Rejected)
+	})
+
+	t.Run("fetch-error", func(t *testing.T) {
+		t.Parallel()
+		repo := &fakeRepository{err: errors.New("repository down")}
+		_, err := newChecker(t, repo).Check(t.Context(), &Options{}, frameworkPath, subject)
+		require.ErrorContains(t, err, "repository down")
+	})
+
+	t.Run("bad-init", func(t *testing.T) {
+		t.Parallel()
+		_, err := New(WithCollectorInits("nonsense:spec"))
+		require.Error(t, err)
+	})
 }

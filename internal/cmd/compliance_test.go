@@ -20,11 +20,14 @@ import (
 	gointoto "github.com/in-toto/attestation/go/v1"
 	fwk "github.com/policylabs/compliance"
 	papi "github.com/policylabs/policy/api/v1"
+	"github.com/policylabs/signer"
+	signerOpts "github.com/policylabs/signer/options"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/policylabs/ampel/pkg/attest"
+	"github.com/policylabs/ampel/pkg/compliance"
 )
 
 const (
@@ -453,5 +456,110 @@ func compliancePrivateKey(t *testing.T) string {
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "signing.key")
 	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600))
+	return path
+}
+
+// Results are fetched by the subject from collectors, and read only when
+// signed.
+func TestComplianceCollectors(t *testing.T) {
+	t.Parallel()
+	passed := map[string]string{"01": papi.StatusPASS, "02": papi.StatusPASS}
+	run := func(t *testing.T, opts *complianceOptions) (*compliance.Status, error) {
+		t.Helper()
+		opts.Framework = complianceFramework
+		opts.Subject = "sha256:" + complianceDigest
+		require.NoError(t, opts.Validate())
+		c := &cobra.Command{}
+		c.SetOut(&bytes.Buffer{})
+		c.SetContext(t.Context())
+		return opts.Run(c)
+	}
+	// jsonl writes attestations to a jsonl file, one a line, and returns
+	// the init string of a collector that reads it.
+	jsonl := func(t *testing.T, attestations ...[]byte) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "attestations.jsonl")
+		lines := make([][]byte, 0, len(attestations))
+		for _, data := range attestations {
+			var compact bytes.Buffer
+			require.NoError(t, json.Compact(&compact, data))
+			lines = append(lines, compact.Bytes())
+		}
+		require.NoError(t, os.WriteFile(path, append(bytes.Join(lines, []byte("\n")), '\n'), 0o600))
+		return "jsonl:" + path
+	}
+
+	// Signed results are read, with the key to verify them
+	t.Run("signed", func(t *testing.T) {
+		t.Parallel()
+		private := compliancePrivateKey(t)
+		opts := newComplianceOptions()
+		opts.Collectors = []string{jsonl(t, complianceSignedResults(t, private, passed))}
+		opts.KeyOptions.PublicKeyPaths = []string{compliancePublicKey(t, private)}
+		status, err := run(t, opts)
+		require.NoError(t, err)
+		require.Equal(t, fwk.StatusPass, status.Report.Status)
+		require.Empty(t, status.Rejected)
+	})
+
+	// Unsigned results are not, though they would be when handed over
+	t.Run("unsigned", func(t *testing.T) {
+		t.Parallel()
+		data, err := os.ReadFile(complianceResults(t, passed))
+		require.NoError(t, err)
+		opts := newComplianceOptions()
+		require.True(t, opts.AdmitUnverified)
+		opts.Collectors = []string{jsonl(t, data)}
+		status, err := run(t, opts)
+		require.NoError(t, err)
+		require.Equal(t, fwk.StatusFail, status.Report.Status)
+		require.Len(t, status.Rejected, 1)
+		require.Equal(t, compliance.ReasonUnverified, status.Rejected[0].Reason)
+	})
+
+	t.Run("bad-collector", func(t *testing.T) {
+		t.Parallel()
+		opts := newComplianceOptions()
+		opts.Collectors = []string{"nonsense:spec"}
+		_, err := run(t, opts)
+		require.Error(t, err)
+	})
+}
+
+// complianceSignedResults returns results attested and signed with the
+// private key in a file.
+func complianceSignedResults(t *testing.T, privateKeyPath string, controls map[string]string) []byte {
+	t.Helper()
+	unsigned, err := os.ReadFile(complianceResults(t, controls))
+	require.NoError(t, err)
+
+	set := signerOpts.DefaultSignerSet()
+	set.Keys.PrivateKeyPaths = []string{privateKeyPath}
+	s, err := signer.NewSignerFromSet(set)
+	require.NoError(t, err)
+	artifact, err := s.SignStatement(unsigned)
+	require.NoError(t, err)
+	var signed bytes.Buffer
+	_, err = artifact.WriteTo(&signed)
+	require.NoError(t, err)
+	return signed.Bytes()
+}
+
+// compliancePublicKey writes the public key of a private key in a file and
+// returns its path.
+func compliancePublicKey(t *testing.T, privateKeyPath string) string {
+	t.Helper()
+	data, err := os.ReadFile(privateKeyPath)
+	require.NoError(t, err)
+	block, _ := pem.Decode(data)
+	require.NotNil(t, block)
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	require.NoError(t, err)
+	private, ok := parsed.(*ecdsa.PrivateKey)
+	require.True(t, ok)
+	der, err := x509.MarshalPKIXPublicKey(&private.PublicKey)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "signing.pub")
+	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600))
 	return path
 }

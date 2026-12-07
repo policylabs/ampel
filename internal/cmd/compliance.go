@@ -62,6 +62,10 @@ type complianceOptions struct {
 	// a file to hash.
 	Subject string
 
+	// Collectors are the init strings of the repositories to fetch the
+	// results of the subject from.
+	Collectors []string
+
 	// Format is the output format: a table, or the attestation of the
 	// check as a VSA or an SVR.
 	Format string
@@ -116,6 +120,9 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSliceVarP(
 		&o.ResultFiles, "attestation", "a", []string{}, "results attestations to read (admits unsigned)",
 	)
+	cmd.Flags().StringSliceVarP(
+		&o.Collectors, "collector", "c", []string{}, "attestation collectors to fetch the results of the subject from (signed results only)",
+	)
 	cmd.Flags().StringSliceVar(
 		&o.IdentityStrings, "signer", []string{}, "define signer identities to accept results from",
 	)
@@ -134,7 +141,7 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 
 	groupFlags(cmd, grpSubject, "subject")
 	groupFlags(cmd, grpFramework, "profile", "framework-id", "framework-uri")
-	groupFlags(cmd, grpEvidence, "attestation", "key", "signer")
+	groupFlags(cmd, grpEvidence, "attestation", "collector", "key", "signer")
 	cmd.Flags().BoolVar(
 		&o.AttestCheck, "attest-results", false, "write an attestation of the check to --results-path",
 	)
@@ -255,6 +262,10 @@ identifiers they name it by with --framework-id.
 Unsigned results are read when fed with -a|--attestation unless signer
 identities are pinned with --signer.
 
+Results can also be fetched by the subject from attestation collectors,
+with -c|--collector. Fetched results are only read when their signature
+verifies: give the keys to verify them with in --key.
+
 The check is written as a table. With --format vsa or --format svr it is
 written as an attestation instead: a summary whose policy is the framework,
 listing the controls that passed and, when the whole check passed, a level
@@ -301,7 +312,15 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 	}
 	o.Keys = keys
 
-	status, err := compliance.New().Check(c.Context(), &o.Options, o.Framework, subj)
+	if err := loadRepositoryTypes(); err != nil {
+		return nil, fmt.Errorf("loading repository collector types: %w", err)
+	}
+	checker, err := compliance.New(compliance.WithCollectorInits(o.Collectors...))
+	if err != nil {
+		return nil, fmt.Errorf("creating the checker: %w", err)
+	}
+
+	status, err := checker.Check(c.Context(), &o.Options, o.Framework, subj)
 	if err != nil {
 		return nil, err
 	}

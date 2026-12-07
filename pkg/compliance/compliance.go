@@ -20,7 +20,9 @@ import (
 	"fmt"
 
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/collector"
 	"github.com/policylabs/collector/envelope"
+	"github.com/policylabs/collector/filters"
 	fwk "github.com/policylabs/compliance"
 	eampel "github.com/policylabs/compliance/evidence/ampel"
 	"github.com/policylabs/compliance/evidence/summary"
@@ -75,8 +77,10 @@ type Options struct {
 
 	// AdmitUnverified admits results that are unsigned, or whose
 	// signature cannot be verified, when no signer identity is pinned.
-	// It is meant for results a person hands over. Off, the default,
-	// only results with a verified signature are read.
+	// It is meant for results a person hands over, in Results and
+	// ResultFiles, and only applies to those: results the collectors
+	// fetch are never read without a verified signature. Off, the
+	// default, only results with a verified signature are read.
 	AdmitUnverified bool
 }
 
@@ -115,11 +119,48 @@ type Status struct {
 }
 
 // Checker checks subjects against compliance frameworks.
-type Checker struct{}
+type Checker struct {
+	// Collector fetches the results of the subject of a check from the
+	// repositories it is configured with.
+	Collector *collector.Agent
+}
 
 // New returns a compliance checker.
-func New() *Checker {
-	return &Checker{}
+func New(opts ...FnOpt) (*Checker, error) {
+	agent, err := collector.New()
+	if err != nil {
+		return nil, fmt.Errorf("creating the collector agent: %w", err)
+	}
+	c := &Checker{Collector: agent}
+	for _, fn := range opts {
+		if err := fn(c); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// FnOpt configures a checker.
+type FnOpt func(*Checker) error
+
+// WithCollectors adds repositories to fetch the results of a subject from.
+func WithCollectors(repos ...attestation.Repository) FnOpt {
+	return func(c *Checker) error {
+		return c.Collector.AddRepository(repos...)
+	}
+}
+
+// WithCollectorInits adds repositories to fetch the results of a subject
+// from, each from its init string ("type:spec").
+func WithCollectorInits(inits ...string) FnOpt {
+	return func(c *Checker) error {
+		for _, init := range inits {
+			if err := c.Collector.AddRepositoryFromString(init); err != nil {
+				return fmt.Errorf("adding collector %q: %w", init, err)
+			}
+		}
+		return nil
+	}
 }
 
 // Check checks a subject against the framework at a location: a URL, or
@@ -143,14 +184,17 @@ func (c *Checker) Check(
 
 // CheckFramework checks a subject against a framework.
 //
-// The results are read from the attestations in the options. Each has its
+// The results are read from the attestations in the options, and from
+// those the collectors of the checker hold for the subject. Each has its
 // signature verified first: one that is unsigned or does not verify is
-// rejected, unless the options admit it, and so is one signed by none of
-// the identities the options pin. Attestations of anything else than
-// results are rejected too. What was rejected is in the status: a check
-// does not fail for it, but what it would have said is missing.
+// rejected, and so is one signed by none of the identities the options
+// pin. The options can admit unverified results that were handed over,
+// never those that were fetched. Attestations of anything else than
+// results are rejected when handed over, and left aside when fetched. What
+// was rejected is in the status: a check does not fail for it, but what it
+// would have said is missing.
 func (c *Checker) CheckFramework(
-	_ context.Context, opts *Options, framework *fwk.Framework, subject attestation.Subject,
+	ctx context.Context, opts *Options, framework *fwk.Framework, subject attestation.Subject,
 ) (*Status, error) {
 	if opts == nil {
 		opts = &Options{}
@@ -162,17 +206,29 @@ func (c *Checker) CheckFramework(
 		return nil, ErrNoSubject
 	}
 
-	envelopes, err := gather(opts)
+	handed, err := gather(opts)
+	if err != nil {
+		return nil, err
+	}
+	fetched, err := c.fetch(ctx, opts, subject)
 	if err != nil {
 		return nil, err
 	}
 
 	status := &Status{}
-	admitted, rejected, err := admit(opts, envelopes)
+	admitted, rejected, err := admit(opts, handed, opts.AdmitUnverified)
 	if err != nil {
 		return nil, err
 	}
 	status.Rejected = rejected
+
+	// What a collector fetched is never read without a verified signature
+	admittedFetched, rejected, err := admit(opts, fetched, false)
+	if err != nil {
+		return nil, err
+	}
+	admitted = append(admitted, admittedFetched...)
+	status.Rejected = append(status.Rejected, rejected...)
 
 	evidence := []*fwk.Evidence{}
 	for _, env := range admitted {
@@ -222,12 +278,62 @@ func gather(opts *Options) ([]attestation.Envelope, error) {
 	return append(envelopes, parsed...), nil
 }
 
+// fetch returns the results attestations the collectors of the checker
+// hold for the subject. A checker with no collectors fetches nothing.
+//
+// The collectors are asked for the attestations of the subject that are
+// results or summaries of them. What they return besides is left aside: a
+// repository holds much more than results about a subject.
+func (c *Checker) fetch(
+	ctx context.Context, opts *Options, subject attestation.Subject,
+) ([]attestation.Envelope, error) {
+	if c.Collector == nil {
+		return nil, nil
+	}
+	c.Collector.AddKeys(opts.Keys...)
+
+	types := map[attestation.PredicateType]struct{}{}
+	for _, t := range resultsPredicateTypes() {
+		types[t] = struct{}{}
+	}
+	query := attestation.NewQuery().WithFilter(&filters.PredicateTypeMatcher{PredicateTypes: types})
+
+	fetched, err := c.Collector.FetchAttestationsBySubject(
+		ctx, []attestation.Subject{subject}, collector.WithQuery(query),
+	)
+	if err != nil {
+		if errors.Is(err, collector.ErrNoFetcherConfigured) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("collecting the results of the subject: %w", err)
+	}
+
+	results := make([]attestation.Envelope, 0, len(fetched))
+	for _, env := range fetched {
+		if env == nil || env.GetStatement() == nil {
+			continue
+		}
+		if _, ok := types[env.GetStatement().GetPredicateType()]; ok {
+			results = append(results, env)
+		}
+	}
+	return results, nil
+}
+
+// resultsPredicateTypes are the predicate types of the attestations a
+// check reads: evaluation results and summaries of them.
+func resultsPredicateTypes() []attestation.PredicateType {
+	return append(append([]attestation.PredicateType{}, eampel.PredicateTypes...), summary.PredicateTypes...)
+}
+
 // admit verifies the signature of each attestation and tells which are to
 // be read. It applies the gates of the verifier: an attestation whose
-// signature does not verify is only admitted when the options say so and
-// no identity is pinned, and with identities pinned its signer has to be
-// one of them.
-func admit(opts *Options, envelopes []attestation.Envelope) (admitted []attestation.Envelope, rejected []*Rejected, err error) {
+// signature does not verify is only admitted when admitUnverified is set
+// and no identity is pinned, and with identities pinned its signer has to
+// be one of them.
+func admit(
+	opts *Options, envelopes []attestation.Envelope, admitUnverified bool,
+) (admitted []attestation.Envelope, rejected []*Rejected, err error) {
 	identities := make([]*sapi.Identity, 0, len(opts.IdentityStrings))
 	for _, spec := range opts.IdentityStrings {
 		identity, err := sapi.NewIdentityFromSpec(spec)
@@ -249,7 +355,7 @@ func admit(opts *Options, envelopes []attestation.Envelope) (admitted []attestat
 		}
 
 		switch {
-		case !verified && (len(identities) > 0 || !opts.AdmitUnverified):
+		case !verified && (len(identities) > 0 || !admitUnverified):
 			rejected = append(rejected, reject(env, ReasonUnverified))
 		case !verified:
 			logrus.Warnf(
