@@ -395,6 +395,53 @@ func TestNotResults(t *testing.T) {
 	require.Equal(t, fwk.StatusPass, statuses(status.Report)["TEST-AC-02"])
 }
 
+// The evidence a check was made from comes with it, to make another
+// report without reading the results again, and can be collected with no
+// framework at all.
+func TestCollect(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "other.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{"name": "app", "digest": {"sha256": "aaaa"}}],
+  "predicateType": "https://example.com/other/v1",
+  "predicate": {"hello": "world"}
+}`), 0o600))
+	opts := &Options{
+		ResultFiles: []string{path, attestTo(t, "ampel",
+			policyResult("mfa", papi.StatusPASS, "AC-01.01"),
+			policyResult("branches", papi.StatusFAIL, "AC-02"),
+		)},
+		AdmitUnverified: true,
+	}
+
+	evidence, rejected, err := newChecker(t).Collect(t.Context(), opts, subject)
+	require.NoError(t, err)
+	require.Len(t, evidence, 2)
+	require.Equal(t, "mfa", evidence[0].Source)
+	require.Equal(t, "branches", evidence[1].Source)
+	require.Len(t, rejected, 1)
+	require.Equal(t, ReasonNotResults, rejected[0].Reason)
+
+	status, err := newChecker(t).Check(t.Context(), opts, frameworkPath, subject)
+	require.NoError(t, err)
+	require.Len(t, status.Evidence, 2)
+	require.Len(t, status.Rejected, 1)
+
+	// Another report from the same evidence is the same report
+	again, err := fwk.Check(status.Report.Framework, status.Evidence, &fwk.Options{Subject: status.Report.Subject})
+	require.NoError(t, err)
+	require.Equal(t, statuses(status.Report), statuses(again))
+	require.Equal(t, status.Report.Status, again.Status)
+
+	_, _, err = newChecker(t).Collect(t.Context(), opts, nil)
+	require.ErrorIs(t, err, ErrNoSubject)
+	evidence, rejected, err = newChecker(t).Collect(t.Context(), nil, subject)
+	require.NoError(t, err)
+	require.Empty(t, evidence)
+	require.Empty(t, rejected)
+}
+
 // A framework read from a file is given its URI to meet results that
 // declare the definition of theirs.
 func TestFrameworkOptions(t *testing.T) {

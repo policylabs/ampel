@@ -114,6 +114,13 @@ type Status struct {
 	// framework, and of the framework as a whole.
 	Report *fwk.Report
 
+	// Evidence is what the results that were read say, all of it: also
+	// what is about another subject or another framework. It is what the
+	// report was made from, and another one can be made from it, of
+	// another profile of the framework for example, without reading the
+	// results again.
+	Evidence []*fwk.Evidence
+
 	// Rejected are the attestations that were not read.
 	Rejected []*Rejected
 }
@@ -207,46 +214,11 @@ func (c *Checker) CheckFramework(
 		return nil, ErrNoSubject
 	}
 
-	handed, err := gather(opts)
+	evidence, rejected, err := c.Collect(ctx, opts, subject)
 	if err != nil {
 		return nil, err
 	}
-	fetched, err := c.fetch(ctx, opts, subject)
-	if err != nil {
-		return nil, err
-	}
-
-	status := &Status{}
-	admitted, rejected, err := admit(opts, handed, opts.AdmitUnverified)
-	if err != nil {
-		return nil, err
-	}
-	status.Rejected = rejected
-
-	// What a collector fetched is never read without a verified signature
-	admittedFetched, rejected, err := admit(opts, fetched, false)
-	if err != nil {
-		return nil, err
-	}
-	admitted = append(admitted, admittedFetched...)
-	status.Rejected = append(status.Rejected, rejected...)
-
-	evidence := []*fwk.Evidence{}
-	for _, env := range admitted {
-		read, err := readEvidence(env)
-		if err != nil {
-			if !errors.Is(err, eampel.ErrNotResults) {
-				return nil, fmt.Errorf("reading results: %w", err)
-			}
-			status.Rejected = append(status.Rejected, reject(env, ReasonNotResults))
-			continue
-		}
-		evidence = append(evidence, read...)
-	}
-
-	for _, r := range status.Rejected {
-		logrus.Warnf("attestation %s not read: %s", describe(r.Attestation), r.Reason)
-	}
+	status := &Status{Evidence: evidence, Rejected: rejected}
 
 	status.Report, err = fwk.Check(framework, evidence, &fwk.Options{
 		Profile: opts.Profile,
@@ -263,6 +235,63 @@ func (c *Checker) CheckFramework(
 		return nil, fmt.Errorf("checking the framework: %w", err)
 	}
 	return status, nil
+}
+
+// Collect returns what the results of the evaluations run on a subject
+// say: the evidence a check of it is made from, against any framework.
+//
+// The results are read as CheckFramework says: from the attestations in
+// the options and from the collectors of the checker, each with its
+// signature verified first. The attestations that were not read are
+// returned with the reason.
+func (c *Checker) Collect(
+	ctx context.Context, opts *Options, subject attestation.Subject,
+) ([]*fwk.Evidence, []*Rejected, error) {
+	if opts == nil {
+		opts = &Options{}
+	}
+	if subject == nil || len(subject.GetDigest()) == 0 {
+		return nil, nil, ErrNoSubject
+	}
+
+	handed, err := gather(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	fetched, err := c.fetch(ctx, opts, subject)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	admitted, rejected, err := admit(opts, handed, opts.AdmitUnverified)
+	if err != nil {
+		return nil, nil, err
+	}
+	// What a collector fetched is never read without a verified signature
+	admittedFetched, rejectedFetched, err := admit(opts, fetched, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	admitted = append(admitted, admittedFetched...)
+	rejected = append(rejected, rejectedFetched...)
+
+	evidence := []*fwk.Evidence{}
+	for _, env := range admitted {
+		read, err := readEvidence(env)
+		if err != nil {
+			if !errors.Is(err, eampel.ErrNotResults) {
+				return nil, nil, fmt.Errorf("reading results: %w", err)
+			}
+			rejected = append(rejected, reject(env, ReasonNotResults))
+			continue
+		}
+		evidence = append(evidence, read...)
+	}
+
+	for _, r := range rejected {
+		logrus.Warnf("attestation %s not read: %s", describe(r.Attestation), r.Reason)
+	}
+	return evidence, rejected, nil
 }
 
 // gather returns the attestations a check was handed: those already
