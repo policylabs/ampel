@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	keyOpts "github.com/carabiner-dev/command/keys"
 	"github.com/carabiner-dev/command/subject"
@@ -19,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/release-utils/helpers"
 
+	"github.com/policylabs/ampel/internal/drivers/tty"
 	"github.com/policylabs/ampel/pkg/compliance"
 )
 
@@ -220,7 +220,9 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	writeComplianceSummary(c.OutOrStdout(), status)
+	if err := writeComplianceReport(c.OutOrStdout(), status); err != nil {
+		return nil, err
+	}
 	return status, nil
 }
 
@@ -236,46 +238,14 @@ func (o *complianceOptions) exitNonZero(status string) bool {
 	return status != fwk.StatusPass && status != fwk.StatusSoftFail
 }
 
-// writeComplianceSummary writes the outcome of a check in a few lines.
-func writeComplianceSummary(w io.Writer, status *compliance.Status) {
-	report := status.Report
-	name := report.Framework.Title
-	if name == "" {
-		name = report.Framework.ID
-	}
-	if report.Profile != "" {
-		name += " (" + report.Profile + ")"
-	}
-
-	counts := map[string]int{}
-	asked := 0
-	for _, control := range report.Controls {
-		counts[control.Status]++
-		if control.Status != fwk.StatusNotApplicable && control.Status != fwk.StatusSkipped {
-			asked++
-		}
-	}
-	parts := []string{}
-	for _, s := range []string{
-		fwk.StatusPass, fwk.StatusSoftFail, fwk.StatusFail, fwk.StatusPartial,
-		fwk.StatusNotEvaluated, fwk.StatusSkipped, fwk.StatusNotApplicable,
-	} {
-		if counts[s] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", counts[s], s))
-		}
-	}
-
-	fmt.Fprintf(w, "Framework: %s\n", strings.TrimSpace(name)) //nolint:errcheck // terminal output
-	fmt.Fprintf(w, "Status:    %s\n", report.Status)           //nolint:errcheck // terminal output
-	fmt.Fprintf(w, "Controls:  %d checked", asked)             //nolint:errcheck // terminal output
-	if len(parts) > 0 {
-		fmt.Fprintf(w, ": %s", strings.Join(parts, ", ")) //nolint:errcheck // terminal output
-	}
-	fmt.Fprintln(w) //nolint:errcheck // terminal output
-	if report.Status == fwk.StatusPass && !report.Complete {
-		fmt.Fprintln(w, "Not every control was evaluated: nothing that was evaluated failed.") //nolint:errcheck // terminal output
+// writeComplianceReport writes the report of a check as a table, and
+// tells of the attestations that were not read.
+func writeComplianceReport(w io.Writer, status *compliance.Status) error {
+	if err := tty.New().RenderCompliance(w, status.Report); err != nil {
+		return err
 	}
 	if n := len(status.Rejected); n > 0 {
 		fmt.Fprintf(w, "Attestations not read: %d\n", n) //nolint:errcheck // terminal output
 	}
+	return nil
 }

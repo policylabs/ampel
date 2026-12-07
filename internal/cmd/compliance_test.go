@@ -118,13 +118,13 @@ func TestComplianceRun(t *testing.T) {
 			name:     "pass",
 			controls: map[string]string{"01": papi.StatusPASS, "02": papi.StatusPASS},
 			status:   fwk.StatusPass,
-			output:   []string{"Framework: Test Framework", "Status:    PASS", "2 checked: 2 PASS"},
+			output:   []string{"Test Framework v1", "● PASS", "2 checked: 2 PASS", "TEST-AC-01.01"},
 		},
 		{
 			name:     "fail",
 			controls: map[string]string{"01": papi.StatusPASS, "02": papi.StatusFAIL},
 			status:   fwk.StatusFail, exit: true,
-			output: []string{"Status:    FAIL", "2 checked: 1 PASS, 1 FAIL"},
+			output: []string{"● FAIL", "2 checked: 1 PASS, 1 FAIL"},
 		},
 		{
 			name:     "softfail",
@@ -142,7 +142,7 @@ func TestComplianceRun(t *testing.T) {
 			controls: map[string]string{"01": papi.StatusPASS},
 			mutate:   func(o *complianceOptions) { o.AllowNotEvaluated = true },
 			status:   fwk.StatusPass,
-			output:   []string{"Not every control was evaluated"},
+			output:   []string{"not every control"},
 		},
 		{
 			name:     "skip",
@@ -156,7 +156,7 @@ func TestComplianceRun(t *testing.T) {
 			controls: map[string]string{"01": papi.StatusPASS, "02": papi.StatusPASS},
 			mutate:   func(o *complianceOptions) { o.Profile = "basic" },
 			status:   fwk.StatusPass,
-			output:   []string{"Framework: Test Framework (basic)"},
+			output:   []string{"Test Framework v1 (basic)"},
 		},
 		{
 			// With a signer pinned the unsigned results are not read
@@ -205,7 +205,7 @@ func TestComplianceCommand(t *testing.T) {
 	c.SetErr(&out)
 	c.SetArgs([]string{"--subject", "sha256:" + complianceDigest, complianceFramework, results})
 	require.NoError(t, c.ExecuteContext(t.Context()))
-	require.Contains(t, out.String(), "Status:    PASS")
+	require.Contains(t, out.String(), "● PASS")
 
 	// No subject, no framework
 	for _, args := range [][]string{{complianceFramework}, {"--subject", "sha256:" + complianceDigest}} {
