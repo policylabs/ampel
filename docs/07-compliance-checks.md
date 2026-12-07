@@ -19,18 +19,53 @@ The check needs three things: a framework, a subject and results.
 ## The Framework
 
 The first argument is the location of the framework definition: a URL, or
-the path of a file or of a directory. Two formats are read:
+the path of a file or of a directory. These formats are read:
 
 - A [gemara](https://github.com/gemaraproj/gemara) control catalog.
-- An [OSCAL](https://pages.nist.gov/OSCAL/) catalog.
-
-OSCAL profile documents, which select controls from a catalog, are not read
-yet. A resolved profile catalog is a plain catalog and loads as is.
+- An [OSCAL](https://pages.nist.gov/OSCAL/) catalog, written as JSON.
+- An OSCAL profile, written as JSON.
 
 By default every control of the framework is checked. `--profile` narrows
 the check to one profile of the framework, for example a maturity level.
 Profiles are defined in gemara catalogs, where they are the applicability
-groups of the requirements. An OSCAL catalog has none.
+groups of the requirements. OSCAL has no such thing inside a document:
+there, the profile is a document of its own, and it is the framework.
+
+### OSCAL Profiles
+
+An OSCAL profile is a baseline: it selects controls from the catalogs, or
+from the other profiles, it imports, and may alter them. Checking one
+checks the controls it selects, under the name of the profile.
+
+```shell
+ampel compliance check --subject sha256:6c3b5f1e... \
+    https://example.com/baselines/moderate.profile.json results.intoto.json
+```
+
+The documents a profile imports are fetched from where it says. A location
+that is not absolute is relative to the profile.
+
+- A profile in a file imports from files and from URLs.
+- A profile fetched from a URL imports from URLs only, never from the files
+  of the machine.
+
+Of what a profile says:
+
+- The selection is followed: all the controls or those listed by id or by
+  pattern, with or without the controls nested in them, less the excluded.
+- The alterations are applied: what the profile removes from a control,
+  and what it adds to it.
+- The values it sets for parameters are not written into the text of the
+  requirements, and the way it asks to merge what it imports is not
+  followed: controls stay in the groups of their catalog.
+
+A requirement has the same identifier in a catalog and in the profiles
+made from it, and a control of a catalog is the same one in a profile that
+selects it. Results of policies that declare the catalog as the definition
+of their framework count in a check of the profile, when the catalog was
+fetched from the URL the policies declare. The same goes for the profiles
+a profile imports. See
+[Matching Results to the Framework](#matching-results-to-the-framework).
 
 ## The Subject
 
@@ -80,8 +115,9 @@ Policies are tied to controls by their authors, and the results carry
 decides which results speak of the framework in this order:
 
 1. The results declare the definition of their framework, and its URI is
-   the one the framework was loaded from. A framework read from a file has
-   no URL: give it one with `--framework-uri`.
+   the one the framework was loaded from, or the URL of a document an
+   OSCAL profile imports. A framework read from a file has no URL: give it
+   one with `--framework-uri`.
 2. The results name the framework by an identifier given in
    `--framework-id` (for example `--framework-id OSPS`), or by the
    identifier of the definition itself.

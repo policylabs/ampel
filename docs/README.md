@@ -129,6 +129,7 @@ network access. Start there if you learn by poking at things.
 
 - [Compliance Checks](07-compliance-checks.md)
   - The Framework
+    - OSCAL Profiles
   - The Subject
   - The Results
     - Matching Results to the Framework
