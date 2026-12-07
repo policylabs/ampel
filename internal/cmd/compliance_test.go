@@ -478,7 +478,13 @@ func TestComplianceCollectors(t *testing.T) {
 	// the init string of a collector that reads it.
 	jsonl := func(t *testing.T, attestations ...[]byte) string {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "attestations.jsonl")
+		// Not t.TempDir: the jsonl collector leaves its file open, and
+		// on Windows a directory with an open file cannot be removed,
+		// which fails the test at cleanup.
+		dir, err := os.MkdirTemp("", "compliance-collector-") //nolint:usetesting // see above
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = os.RemoveAll(dir) }) //nolint:errcheck // best effort
+		path := filepath.Join(dir, "attestations.jsonl")
 		lines := make([][]byte, 0, len(attestations))
 		for _, data := range attestations {
 			var compact bytes.Buffer
