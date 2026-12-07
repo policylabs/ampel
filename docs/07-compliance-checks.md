@@ -60,11 +60,11 @@ Of what a profile says:
   followed: controls stay in the groups of their catalog.
 
 A requirement has the same identifier in a catalog and in the profiles
-made from it. The framework is another one though: the profile, at its own
-location. Results of policies that declare the catalog as the definition
-of their framework are results of the catalog, and do not count in a check
-of the profile unless `--framework-uri` states the location of the catalog
-as the one of the framework. See
+made from it, and a control of a catalog is the same one in a profile that
+selects it. Results of policies that declare the catalog as the definition
+of their framework count in a check of the profile, when the catalog was
+fetched from the URL the policies declare. The same goes for the profiles
+a profile imports. See
 [Matching Results to the Framework](#matching-results-to-the-framework).
 
 ## The Subject
@@ -115,8 +115,9 @@ Policies are tied to controls by their authors, and the results carry
 decides which results speak of the framework in this order:
 
 1. The results declare the definition of their framework, and its URI is
-   the one the framework was loaded from. A framework read from a file has
-   no URL: give it one with `--framework-uri`.
+   the one the framework was loaded from, or the URL of a document an
+   OSCAL profile imports. A framework read from a file has no URL: give it
+   one with `--framework-uri`.
 2. The results name the framework by an identifier given in
    `--framework-id` (for example `--framework-id OSPS`), or by the
    identifier of the definition itself.
