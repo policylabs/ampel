@@ -205,6 +205,10 @@ The check can itself be attested, as a VSA or an SVR:
 In the attestation:
 
 - The **policy** is the definition of the framework: its URI and digest.
+  For an OSCAL profile, an SVR also lists the catalogs and the profiles
+  it imports, with their digests, in the `imports` annotation of the
+  policy. The policy of a VSA is a URI and a digest, with no place for
+  them.
 - The **input attestations** are the results the check counted.
 - The **verified levels** of a VSA, or the properties of an SVR, are the
   controls that passed, written as labels (`OSPS_AC_03`).
