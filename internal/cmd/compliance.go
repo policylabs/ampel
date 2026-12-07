@@ -18,13 +18,16 @@ import (
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/release-utils/helpers"
 
-	"github.com/policylabs/ampel/internal/drivers/tty"
+	"github.com/policylabs/ampel/internal/render"
 	"github.com/policylabs/ampel/pkg/compliance"
 )
 
 const (
 	grpFramework = "framework"
 	grpCheck     = "check"
+
+	// formatTTY is the output format of the table on the terminal.
+	formatTTY = "tty"
 )
 
 var complianceFlagGroups = []flagGroup{
@@ -48,13 +51,17 @@ type complianceOptions struct {
 	// a file to hash.
 	Subject string
 
+	// Format is the output format: a table, or the attestation of the
+	// check as a VSA or an SVR.
+	Format string
+
 	// SetExitCode makes the command exit non-zero when the subject does
 	// not meet the framework.
 	SetExitCode bool
 }
 
 func newComplianceOptions() *complianceOptions {
-	opts := &complianceOptions{SetExitCode: true}
+	opts := &complianceOptions{SetExitCode: true, Format: formatTTY}
 	// The results are handed over by whoever runs the command, so they
 	// are read even when unsigned, unless signer identities are pinned.
 	// Results fetched by a collector never get this treatment.
@@ -93,11 +100,14 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(
 		&o.SetExitCode, "exit-code", true, "exit non-zero when the framework is not met",
 	)
+	cmd.Flags().StringVarP(
+		&o.Format, "format", "f", formatTTY, fmt.Sprintf("output format %v", render.ComplianceFormats()),
+	)
 
 	groupFlags(cmd, grpSubject, "subject")
 	groupFlags(cmd, grpFramework, "profile", "framework-id", "framework-uri")
 	groupFlags(cmd, grpEvidence, "attestation", "key", "signer")
-	groupFlags(cmd, grpCheck, "skip", "allow-not-evaluated", "exit-code")
+	groupFlags(cmd, grpCheck, "skip", "allow-not-evaluated", "exit-code", "format")
 	registerFlagGroups(cmd, complianceFlagGroups...)
 	applyFlagGroupTemplate(cmd)
 }
@@ -110,6 +120,9 @@ func (o *complianceOptions) Validate() error {
 	}
 	if o.Subject == "" {
 		errs = append(errs, errors.New("no subject specified, use --subject"))
+	}
+	if _, err := render.GetComplianceDriver(o.Format); err != nil {
+		errs = append(errs, fmt.Errorf("%w, use one of %v", err, render.ComplianceFormats()))
 	}
 	return errors.Join(errs...)
 }
@@ -179,6 +192,11 @@ identifiers they name it by with --framework-id.
 Unsigned results are read when fed with -a|--attestation unless signer
 identities are pinned with --signer.
 
+The check is written as a table. With --format vsa or --format svr it is
+written as an attestation instead: a summary whose policy is the framework,
+listing the controls that passed and, when the whole check passed, a level
+for the framework itself.
+
 The command exits non-zero when the subject does not meet the framework.
 `, AmpelBanner("compliance check")),
 		Use:  "check --subject SUBJECT FRAMEWORK [results...]",
@@ -220,7 +238,7 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeComplianceReport(c.OutOrStdout(), status); err != nil {
+	if err := o.writeComplianceReport(c.OutOrStdout(), status); err != nil {
 		return nil, err
 	}
 	return status, nil
@@ -238,13 +256,18 @@ func (o *complianceOptions) exitNonZero(status string) bool {
 	return status != fwk.StatusPass && status != fwk.StatusSoftFail
 }
 
-// writeComplianceReport writes the report of a check as a table, and
+// writeComplianceReport writes the report of a check in the format of the
+// options: a table or the attestation of the check. Under the table it
 // tells of the attestations that were not read.
-func writeComplianceReport(w io.Writer, status *compliance.Status) error {
-	if err := tty.New().RenderCompliance(w, status.Report); err != nil {
+func (o *complianceOptions) writeComplianceReport(w io.Writer, status *compliance.Status) error {
+	driver, err := render.GetComplianceDriver(o.Format)
+	if err != nil {
 		return err
 	}
-	if n := len(status.Rejected); n > 0 {
+	if err := driver.RenderCompliance(w, status.Report); err != nil {
+		return fmt.Errorf("rendering the check: %w", err)
+	}
+	if n := len(status.Rejected); n > 0 && o.Format == formatTTY {
 		fmt.Fprintf(w, "Attestations not read: %d\n", n) //nolint:errcheck // terminal output
 	}
 	return nil

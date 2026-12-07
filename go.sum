@@ -132,6 +132,8 @@ github.com/carabiner-dev/stash v0.0.0-20261112185626-a502ec41ccdf h1:4pHJJLEXNP2
 github.com/carabiner-dev/stash v0.0.0-20261112185626-a502ec41ccdf/go.mod h1:8L8/7iFo/ToTldsShgSzcwZbnzMw0nA2fRedWfZSNNU=
 github.com/carabiner-dev/termtable v1.1.1 h1:YRE0BJpchX1ld6WSEhJ+LYr+mHAxf8lgO3VN3YGB77U=
 github.com/carabiner-dev/termtable v1.1.1/go.mod h1:J01WI3qNuTNC9ElZPMfy0pPaX8tl68xZ+cKUz4wrSec=
+github.com/carabiner-dev/termtable v1.1.2 h1:hNYZX0Rbl4avVvIP6olpRficQEpaG1qYIPCqyJbxFG4=
+github.com/carabiner-dev/termtable v1.1.2/go.mod h1:JOMxbscZ+6CA8pGTc7ndm1FB/eApS/I8R3jFJJrv68U=
 github.com/carabiner-dev/vcslocator v0.5.2 h1:M2c7gPVeXceQAY1AyfcaQjASiqaJgEW48OK5fFfCb1Q=
 github.com/carabiner-dev/vcslocator v0.5.2/go.mod h1:knkcr90GaXdGkfUJtNEvBiPpRG1RIK/vzCBQ6lnG2dE=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=

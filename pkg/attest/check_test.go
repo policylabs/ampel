@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: Copyright 2026 The Policy Labs Project Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package attest
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+
+	fwk "github.com/policylabs/compliance"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	checkDigest  = "6c3b5f1e2d4a79806c3b5f1e2d4a79806c3b5f1e2d4a79806c3b5f1e2d4a7980"
+	inputDigestA = "aaaa5f1e2d4a79806c3b5f1e2d4a79806c3b5f1e2d4a79806c3b5f1e2d4a7980"
+	inputDigestB = "bbbb5f1e2d4a79806c3b5f1e2d4a79806c3b5f1e2d4a79806c3b5f1e2d4a7980"
+)
+
+// checkReport builds the report of a check of three controls: one passed,
+// one in the status given and one the profile does not ask for.
+func checkReport(status, second string, complete bool) *fwk.Report {
+	evidence := func(digest string) []*fwk.Evidence {
+		return []*fwk.Evidence{{
+			Status: fwk.StatusPass,
+			Attestation: &fwk.Attestation{
+				URI:    "file:results.json",
+				Digest: map[string]string{"sha256": digest},
+			},
+		}}
+	}
+	return &fwk.Report{
+		Framework: &fwk.Framework{
+			ID: "test-framework",
+			Source: &fwk.Source{
+				URI:    "https://example.com/framework.yaml",
+				Digest: map[string]string{"sha256": "ffff"},
+			},
+		},
+		Profile:  "basic",
+		Subject:  &fwk.Subject{Name: "app.tar", URI: "pkg:generic/app", Digest: map[string]string{"sha256": checkDigest}},
+		Status:   status,
+		Complete: complete,
+		Controls: []*fwk.ControlReport{
+			{
+				Control:  &fwk.Control{ID: "TEST-AC-01"},
+				Status:   fwk.StatusPass,
+				Evidence: evidence(inputDigestA),
+				Requirements: []*fwk.RequirementReport{
+					// The same attestation twice is one input
+					{Requirement: &fwk.Requirement{ID: "TEST-AC-01.01"}, Status: fwk.StatusPass, Evidence: evidence(inputDigestA)},
+					{Requirement: &fwk.Requirement{ID: "TEST-AC-01.02"}, Status: fwk.StatusPass, Evidence: evidence(inputDigestB)},
+				},
+			},
+			{Control: &fwk.Control{ID: "TEST-AC-02"}, Status: second},
+			{Control: &fwk.Control{ID: "TEST-AC-03"}, Status: fwk.StatusNotApplicable},
+		},
+	}
+}
+
+// attestCheck attests a report and returns the statement written.
+func attestCheck(t *testing.T, report *fwk.Report, format string) map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, New().AttestCheckTo(&buf, report, WithFormat(format)))
+	statement := map[string]any{}
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &statement))
+	return statement
+}
+
+func TestAttestCheckVSA(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		status   string
+		second   string
+		complete bool
+		result   string
+		levels   []any
+	}{
+		{
+			name: "pass", status: fwk.StatusPass, second: fwk.StatusPass, complete: true,
+			result: "PASSED", levels: []any{"TEST_AC_01", "TEST_AC_02", "TEST_FRAMEWORK_BASIC"},
+		},
+		{
+			// A check that passed with controls left without evaluating
+			// claims the controls, not the framework.
+			name: "incomplete", status: fwk.StatusPass, second: fwk.StatusNotEvaluated,
+			result: "PASSED", levels: []any{"TEST_AC_01"},
+		},
+		{
+			name: "softfail", status: fwk.StatusSoftFail, second: fwk.StatusSoftFail, complete: true,
+			result: "PASSED", levels: []any{"TEST_AC_01"},
+		},
+		{
+			name: "fail", status: fwk.StatusFail, second: fwk.StatusFail, complete: true,
+			result: "FAILED", levels: []any{"TEST_AC_01"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			statement := attestCheck(t, checkReport(tc.status, tc.second, tc.complete), "vsa")
+			require.Equal(t, "https://slsa.dev/verification_summary/v1", statement["predicateType"])
+
+			subjects, ok := statement["subject"].([]any)
+			require.True(t, ok)
+			require.Len(t, subjects, 1)
+			subject, ok := subjects[0].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "app.tar", subject["name"])
+			require.Equal(t, map[string]any{"sha256": checkDigest}, subject["digest"])
+
+			predicate, ok := statement["predicate"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, tc.result, predicate["verificationResult"])
+			require.Equal(t, tc.levels, predicate["verifiedLevels"])
+			require.Equal(t, "pkg:generic/app", predicate["resourceUri"])
+			require.NotEmpty(t, predicate["timeVerified"])
+			require.Equal(t, map[string]any{"id": ampelVerifierID}, predicate["verifier"])
+			require.Equal(t, map[string]any{
+				"uri":    "https://example.com/framework.yaml",
+				"digest": map[string]any{"sha256": "ffff"},
+			}, predicate["policy"])
+			require.Equal(t, []any{
+				map[string]any{"uri": "file:results.json", "digest": map[string]any{"sha256": inputDigestA}},
+				map[string]any{"uri": "file:results.json", "digest": map[string]any{"sha256": inputDigestB}},
+			}, predicate["inputAttestations"])
+			require.NotContains(t, predicate, "slsaVersion")
+		})
+	}
+}
+
+func TestAttestCheckSVR(t *testing.T) {
+	t.Parallel()
+	statement := attestCheck(t, checkReport(fwk.StatusPass, fwk.StatusPass, true), "svr")
+	require.Equal(t, svrPredicateType, statement["predicateType"])
+
+	predicate, ok := statement["predicate"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, []any{"TEST_AC_01", "TEST_AC_02", "TEST_FRAMEWORK_BASIC"}, predicate["properties"])
+	require.NotEmpty(t, predicate["timeCreated"])
+	require.Equal(t, map[string]any{
+		"id": ampelVerifierID,
+		"policy": map[string]any{
+			"uri":    "https://example.com/framework.yaml",
+			"digest": map[string]any{"sha256": "ffff"},
+		},
+	}, predicate["verifier"])
+}
+
+func TestAttestCheckRefused(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	attester := New()
+
+	// A check that evaluated nothing has no verdict to attest
+	for _, status := range []string{fwk.StatusNotEvaluated, fwk.StatusNotApplicable, ""} {
+		err := attester.AttestCheckTo(&buf, checkReport(status, status, false), WithFormat("vsa"))
+		require.ErrorIs(t, err, ErrNothingChecked, status)
+	}
+
+	// Only the summaries
+	for _, format := range []string{"ampel", "", "html"} {
+		err := attester.AttestCheckTo(&buf, checkReport(fwk.StatusPass, fwk.StatusPass, true), WithFormat(format))
+		require.ErrorIs(t, err, ErrCheckFormat, format)
+	}
+
+	// No report, no subject
+	require.Error(t, attester.AttestCheckTo(&buf, nil, WithFormat("vsa")))
+	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
+	report.Subject = nil
+	require.Error(t, attester.AttestCheckTo(&buf, report, WithFormat("vsa")))
+	require.Empty(t, buf.String())
+}
+
+// A framework that does not say where it comes from is attested with an
+// empty policy.
+func TestAttestCheckNoSource(t *testing.T) {
+	t.Parallel()
+	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
+	report.Framework.Source = nil
+	for _, format := range []string{"vsa", "svr"} {
+		attestCheck(t, report, format)
+	}
+}
+
+func TestFrameworkLabel(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		id, profile, expect string
+	}{
+		{"test-framework", "basic", "TEST_FRAMEWORK_BASIC"},
+		{"test-framework", "", "TEST_FRAMEWORK"},
+		{"OSPS.Baseline", "Maturity 1", "OSPS_BASELINE_MATURITY_1"},
+		{" nist--800_53 ", "(high)", "NIST_800_53_HIGH"},
+		{"", "basic", ""},
+		{"---", "basic", ""},
+	} {
+		require.Equal(t, tc.expect, FrameworkLabel(&fwk.Framework{ID: tc.id}, tc.profile), tc.id)
+	}
+	require.Empty(t, FrameworkLabel(nil, "basic"))
+}
+
+// A SLSA control among the levels sets the version of SLSA of the VSA.
+func TestAttestCheckSLSA(t *testing.T) {
+	t.Parallel()
+	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
+	report.Controls[0].Control.ID = "SLSA-BUILD-LEVEL-3"
+	statement := attestCheck(t, report, "vsa")
+	predicate, ok := statement["predicate"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, slsaVersion, predicate["slsaVersion"])
+}

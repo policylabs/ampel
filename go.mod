@@ -8,7 +8,7 @@ require (
 	github.com/carabiner-dev/command v0.3.4
 	github.com/carabiner-dev/hasher v0.3.0
 	github.com/carabiner-dev/osv v0.1.2
-	github.com/carabiner-dev/termtable v1.1.1
+	github.com/carabiner-dev/termtable v1.1.2
 	github.com/fatih/color v1.19.0
 	github.com/in-toto/attestation v1.2.0
 	github.com/jedib0t/go-pretty/v6 v6.9.3

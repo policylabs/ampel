@@ -34,3 +34,19 @@ func TestDriversSupportStatus(t *testing.T) {
 	require.NoError(t, eng.SetDriver("tty"))
 	require.True(t, eng.SupportsStatus(papi.StatusSKIP))
 }
+
+// The table and the summary attestations render compliance checks; the
+// other formats of the evaluation results do not.
+func TestComplianceDrivers(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, []string{"svr", "tty", "vsa"}, ComplianceFormats())
+	for _, format := range ComplianceFormats() {
+		d, err := GetComplianceDriver(format)
+		require.NoError(t, err, format)
+		require.NotNil(t, d, format)
+	}
+	for _, format := range []string{"html", "markdown", "attestation", "nope", ""} {
+		_, err := GetComplianceDriver(format)
+		require.Error(t, err, format)
+	}
+}

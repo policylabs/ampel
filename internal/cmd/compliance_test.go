@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,4 +216,108 @@ func TestComplianceCommand(t *testing.T) {
 		c.SetArgs(args)
 		require.Error(t, c.ExecuteContext(t.Context()), strings.Join(args, " "))
 	}
+}
+
+// The check is written as an attestation with --format vsa or svr.
+func TestComplianceAttestationFormats(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, format string, controls map[string]string, mutate func(*complianceOptions)) (map[string]any, error) {
+		t.Helper()
+		opts := newComplianceOptions()
+		opts.Framework = complianceFramework
+		opts.Subject = "sha256:" + complianceDigest
+		opts.ResultFiles = []string{complianceResults(t, controls)}
+		opts.Format = format
+		if mutate != nil {
+			mutate(opts)
+		}
+		require.NoError(t, opts.Validate())
+
+		var out bytes.Buffer
+		c := &cobra.Command{}
+		c.SetOut(&out)
+		c.SetContext(t.Context())
+		if _, err := opts.Run(c); err != nil {
+			return nil, err
+		}
+		statement := map[string]any{}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &statement), out.String())
+		predicate, ok := statement["predicate"].(map[string]any)
+		require.True(t, ok)
+		return predicate, nil
+	}
+	passed := map[string]string{"01": papi.StatusPASS, "02": papi.StatusPASS}
+
+	t.Run("vsa", func(t *testing.T) {
+		t.Parallel()
+		predicate, err := run(t, "vsa", passed, nil)
+		require.NoError(t, err)
+		require.Equal(t, "PASSED", predicate["verificationResult"])
+		require.Equal(t, []any{"TEST_AC_01", "TEST_AC_02", "TEST_FRAMEWORK"}, predicate["verifiedLevels"])
+		// The results read are the input of the check
+		require.Len(t, predicate["inputAttestations"], 1)
+		// The framework is the policy
+		policy, ok := predicate["policy"].(map[string]any)
+		require.True(t, ok)
+		require.NotEmpty(t, policy["digest"])
+	})
+
+	t.Run("vsa-profile", func(t *testing.T) {
+		t.Parallel()
+		predicate, err := run(t, "vsa", passed, func(o *complianceOptions) { o.Profile = "basic" })
+		require.NoError(t, err)
+		require.Contains(t, predicate["verifiedLevels"], "TEST_FRAMEWORK_BASIC")
+	})
+
+	t.Run("vsa-failed", func(t *testing.T) {
+		t.Parallel()
+		predicate, err := run(t, "vsa", map[string]string{"01": papi.StatusPASS, "02": papi.StatusFAIL}, nil)
+		require.NoError(t, err)
+		require.Equal(t, "FAILED", predicate["verificationResult"])
+		require.Equal(t, []any{"TEST_AC_01"}, predicate["verifiedLevels"])
+	})
+
+	// With gaps allowed the controls are claimed, the framework is not
+	t.Run("vsa-incomplete", func(t *testing.T) {
+		t.Parallel()
+		predicate, err := run(t, "vsa", map[string]string{"01": papi.StatusPASS},
+			func(o *complianceOptions) { o.AllowNotEvaluated = true })
+		require.NoError(t, err)
+		require.Equal(t, "PASSED", predicate["verificationResult"])
+		require.Equal(t, []any{"TEST_AC_01"}, predicate["verifiedLevels"])
+	})
+
+	t.Run("svr", func(t *testing.T) {
+		t.Parallel()
+		predicate, err := run(t, "svr", passed, nil)
+		require.NoError(t, err)
+		require.Equal(t, []any{"TEST_AC_01", "TEST_AC_02", "TEST_FRAMEWORK"}, predicate["properties"])
+	})
+
+	// Nothing evaluated fails the check, which is attested as failed
+	t.Run("nothing-evaluated", func(t *testing.T) {
+		t.Parallel()
+		predicate, err := run(t, "vsa", map[string]string{}, nil)
+		require.NoError(t, err)
+		require.Equal(t, "FAILED", predicate["verificationResult"])
+	})
+
+	// When gaps are allowed there is no verdict to attest
+	t.Run("nothing-evaluated-allowed", func(t *testing.T) {
+		t.Parallel()
+		_, err := run(t, "vsa", map[string]string{},
+			func(o *complianceOptions) { o.AllowNotEvaluated = true })
+		require.ErrorIs(t, err, attest.ErrNothingChecked)
+	})
+
+	t.Run("unknown-format", func(t *testing.T) {
+		t.Parallel()
+		for _, format := range []string{"html", "nope", ""} {
+			opts := newComplianceOptions()
+			opts.Framework = complianceFramework
+			opts.Subject = "sha256:" + complianceDigest
+			opts.Format = format
+			require.Error(t, opts.Validate(), format)
+		}
+	})
 }

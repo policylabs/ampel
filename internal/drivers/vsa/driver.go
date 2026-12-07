@@ -6,6 +6,7 @@ package vsa
 import (
 	"io"
 
+	fwk "github.com/policylabs/compliance"
 	papi "github.com/policylabs/policy/api/v1"
 
 	"github.com/policylabs/ampel/pkg/attest"
@@ -37,4 +38,9 @@ func (d *Driver) RenderResultGroup(w io.Writer, group *papi.ResultGroup) error {
 // status.
 func (d *Driver) SupportsStatus(status string) bool {
 	return d.Attester.SupportsStatus("vsa", status)
+}
+
+// RenderCompliance writes the attestation of a compliance check.
+func (d *Driver) RenderCompliance(w io.Writer, report *fwk.Report) error {
+	return d.Attester.AttestCheckTo(w, report, attest.WithFormat("vsa"))
 }
