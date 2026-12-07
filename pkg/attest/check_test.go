@@ -6,6 +6,8 @@ package attest
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	fwk "github.com/policylabs/compliance"
@@ -211,4 +213,40 @@ func TestAttestCheckSLSA(t *testing.T) {
 	predicate, ok := statement["predicate"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, slsaVersion, predicate["slsaVersion"])
+}
+
+// A signer wraps the attestation of the check in an envelope, as it does
+// with the results.
+func TestAttestCheckSigned(t *testing.T) {
+	t.Parallel()
+	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
+	for _, format := range CheckFormats {
+		var buf bytes.Buffer
+		require.NoError(t, New(WithSigner(newKeySigner(t))).AttestCheckTo(&buf, report, WithFormat(format)))
+
+		var env dsseEnvelope
+		require.NoError(t, json.Unmarshal(buf.Bytes(), &env), format)
+		require.Equal(t, "application/vnd.in-toto+json", env.PayloadType, format)
+		require.NotEmpty(t, env.Payload, format)
+		require.Len(t, env.Signatures, 1, format)
+	}
+}
+
+func TestAttestCheckToFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "check.intoto.json")
+	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
+	require.NoError(t, New().AttestCheckToFile(path, report, WithFormat("vsa")))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	statement := map[string]any{}
+	require.NoError(t, json.Unmarshal(data, &statement))
+	require.Equal(t, "https://slsa.dev/verification_summary/v1", statement["predicateType"])
+
+	// A refused attestation leaves no file behind
+	refused := filepath.Join(t.TempDir(), "refused.intoto.json")
+	err = New().AttestCheckToFile(refused, checkReport(fwk.StatusNotEvaluated, fwk.StatusNotEvaluated, false), WithFormat("vsa"))
+	require.ErrorIs(t, err, ErrNothingChecked)
+	require.NoFileExists(t, refused)
 }

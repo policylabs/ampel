@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	keyOpts "github.com/carabiner-dev/command/keys"
 	"github.com/carabiner-dev/command/subject"
@@ -15,10 +16,13 @@ import (
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
 	fwk "github.com/policylabs/compliance"
+	"github.com/policylabs/signer"
+	signerOpts "github.com/policylabs/signer/options"
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/release-utils/helpers"
 
 	"github.com/policylabs/ampel/internal/render"
+	"github.com/policylabs/ampel/pkg/attest"
 	"github.com/policylabs/ampel/pkg/compliance"
 )
 
@@ -28,12 +32,19 @@ const (
 
 	// formatTTY is the output format of the table on the terminal.
 	formatTTY = "tty"
+
+	// defaultCheckAttestationPath is where the attestation of a check is
+	// written. It is not the default of the evaluation results, which a
+	// check often reads.
+	defaultCheckAttestationPath = "compliance.intoto.json"
 )
 
 var complianceFlagGroups = []flagGroup{
 	{ID: grpSubject, Title: "Subject Specification:"},
 	{ID: grpFramework, Title: "Framework Options:"},
 	{ID: grpEvidence, Title: "Results Attestations:"},
+	{ID: grpResults, Title: "Check Attestation & Output:"},
+	{ID: grpSigning, Title: "Signing Flags:"},
 	{ID: grpCheck, Title: "Check Flags:"},
 }
 
@@ -55,13 +66,30 @@ type complianceOptions struct {
 	// check as a VSA or an SVR.
 	Format string
 
+	// AttestCheck writes the attestation of the check to
+	// AttestationPath, in AttestFormat.
+	AttestCheck     bool
+	AttestFormat    string
+	AttestationPath string
+
+	// Sign signs the attestations of the check with the signer SignerSet
+	// configures.
+	Sign      bool
+	SignerSet *signerOpts.SignerSet
+
 	// SetExitCode makes the command exit non-zero when the subject does
 	// not meet the framework.
 	SetExitCode bool
 }
 
 func newComplianceOptions() *complianceOptions {
-	opts := &complianceOptions{SetExitCode: true, Format: formatTTY}
+	opts := &complianceOptions{
+		SetExitCode:     true,
+		Format:          formatTTY,
+		AttestFormat:    formatVSA,
+		AttestationPath: defaultCheckAttestationPath,
+		SignerSet:       signerOpts.DefaultSignerSet(),
+	}
 	// The results are handed over by whoever runs the command, so they
 	// are read even when unsigned, unless signer identities are pinned.
 	// Results fetched by a collector never get this treatment.
@@ -107,7 +135,24 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	groupFlags(cmd, grpSubject, "subject")
 	groupFlags(cmd, grpFramework, "profile", "framework-id", "framework-uri")
 	groupFlags(cmd, grpEvidence, "attestation", "key", "signer")
-	groupFlags(cmd, grpCheck, "skip", "allow-not-evaluated", "exit-code", "format")
+	cmd.Flags().BoolVar(
+		&o.AttestCheck, "attest-results", false, "write an attestation of the check to --results-path",
+	)
+	cmd.Flags().StringVar(
+		&o.AttestFormat, "attest-format", o.AttestFormat, fmt.Sprintf("format used when attest-results is true %v", attest.CheckFormats),
+	)
+	cmd.Flags().StringVar(
+		&o.AttestationPath, "results-path", o.AttestationPath, "path to the attestation of the check",
+	)
+	cmd.Flags().BoolVar(
+		&o.Sign, "sign", false, "sign the attestation of the check",
+	)
+	o.SignerSet.AddFlags(cmd)
+
+	groupFlags(cmd, grpCheck, "skip", "allow-not-evaluated", "exit-code")
+	groupFlags(cmd, grpResults, "format", "attest-results", "attest-format", "results-path")
+	groupFlags(cmd, grpSigning, "sign")
+	groupFlagsByPrefix(cmd, grpSigning, "signing-", "sigstore-", "spiffe-")
 	registerFlagGroups(cmd, complianceFlagGroups...)
 	applyFlagGroupTemplate(cmd)
 }
@@ -123,6 +168,24 @@ func (o *complianceOptions) Validate() error {
 	}
 	if _, err := render.GetComplianceDriver(o.Format); err != nil {
 		errs = append(errs, fmt.Errorf("%w, use one of %v", err, render.ComplianceFormats()))
+	}
+	if o.AttestCheck {
+		if !slices.Contains(attest.CheckFormats, o.AttestFormat) {
+			errs = append(errs, fmt.Errorf(
+				"invalid attestation format %q, use one of %v", o.AttestFormat, attest.CheckFormats,
+			))
+		}
+		if o.AttestationPath == "" {
+			errs = append(errs, errors.New("no path to write the attestation of the check to, use --results-path"))
+		}
+	}
+	if o.Sign {
+		if !o.AttestCheck && !o.stdoutIsAttestation() {
+			errs = append(errs, errors.New("--sign requires --attest-results or --format=vsa|svr (nothing to sign otherwise)"))
+		}
+		if err := o.SignerSet.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("validating signer config: %w", err))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -197,6 +260,10 @@ written as an attestation instead: a summary whose policy is the framework,
 listing the controls that passed and, when the whole check passed, a level
 for the framework itself.
 
+To keep the table and also write the attestation to a file, use
+--attest-results, with --attest-format and --results-path. Add --sign to
+sign the attestation.
+
 The command exits non-zero when the subject does not meet the framework.
 `, AmpelBanner("compliance check")),
 		Use:  "check --subject SUBJECT FRAMEWORK [results...]",
@@ -256,19 +323,61 @@ func (o *complianceOptions) exitNonZero(status string) bool {
 	return status != fwk.StatusPass && status != fwk.StatusSoftFail
 }
 
+// stdoutIsAttestation reports if the output format is an attestation of
+// the check and not a rendering of it.
+func (o *complianceOptions) stdoutIsAttestation() bool {
+	return slices.Contains(attest.CheckFormats, o.Format)
+}
+
+// attester returns the attester of the check, which signs when the
+// options say so.
+func (o *complianceOptions) attester() (*attest.ResultsAttester, error) {
+	if !o.Sign {
+		return attest.New(), nil
+	}
+	s, err := signer.NewSignerFromSet(o.SignerSet)
+	if err != nil {
+		return nil, fmt.Errorf("building signer: %w", err)
+	}
+	return attest.New(attest.WithSigner(s)), nil
+}
+
 // writeComplianceReport writes the report of a check in the format of the
 // options: a table or the attestation of the check. Under the table it
-// tells of the attestations that were not read.
+// tells of the attestations that were not read. The attestation goes to a
+// file as well when the options ask for it.
+//
+// The signer, when there is one, signs both the attestation written to the
+// output and the one written to the file.
 func (o *complianceOptions) writeComplianceReport(w io.Writer, status *compliance.Status) error {
-	driver, err := render.GetComplianceDriver(o.Format)
+	attester, err := o.attester()
 	if err != nil {
 		return err
 	}
-	if err := driver.RenderCompliance(w, status.Report); err != nil {
-		return fmt.Errorf("rendering the check: %w", err)
+
+	if o.stdoutIsAttestation() {
+		if err := attester.AttestCheckTo(w, status.Report, attest.WithFormat(o.Format)); err != nil {
+			return fmt.Errorf("attesting the check: %w", err)
+		}
+	} else {
+		driver, err := render.GetComplianceDriver(o.Format)
+		if err != nil {
+			return err
+		}
+		if err := driver.RenderCompliance(w, status.Report); err != nil {
+			return fmt.Errorf("rendering the check: %w", err)
+		}
+		if n := len(status.Rejected); n > 0 {
+			fmt.Fprintf(w, "Attestations not read: %d\n", n) //nolint:errcheck // terminal output
+		}
 	}
-	if n := len(status.Rejected); n > 0 && o.Format == formatTTY {
-		fmt.Fprintf(w, "Attestations not read: %d\n", n) //nolint:errcheck // terminal output
+
+	if o.AttestCheck {
+		if err := attester.AttestCheckToFile(
+			o.AttestationPath, status.Report, attest.WithFormat(o.AttestFormat),
+		); err != nil {
+			return fmt.Errorf("attesting the check: %w", err)
+		}
 	}
 	return nil
 }

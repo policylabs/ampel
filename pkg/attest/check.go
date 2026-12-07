@@ -4,9 +4,11 @@
 package attest
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -76,6 +78,24 @@ func (a *ResultsAttester) AttestCheckTo(w io.Writer, report *fwk.Report, opts ..
 		return fmt.Errorf("format %q: %w", o.Format, ErrCheckFormat)
 	}
 }
+
+// AttestCheckToFile writes the attestation of a compliance check to path,
+// truncating any existing file. The attestation is rendered in full before
+// the file is touched, so a refused or failed attestation leaves no file
+// behind.
+func (a *ResultsAttester) AttestCheckToFile(path string, report *fwk.Report, opts ...FnOpt) error {
+	var buf bytes.Buffer
+	if err := a.AttestCheckTo(&buf, report, opts...); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil { //nolint:gosec // an attestation is meant to be read
+		return fmt.Errorf("writing the attestation of the check: %w", err)
+	}
+	return nil
+}
+
+// CheckFormats are the formats a compliance check can be attested in.
+var CheckFormats = []string{formatSVR, formatVSA}
 
 // checkVSA builds the VSA of a compliance check.
 func checkVSA(report *fwk.Report) *v1.VerificationSummary {

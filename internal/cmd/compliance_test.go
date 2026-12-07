@@ -5,7 +5,12 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
@@ -320,4 +325,133 @@ func TestComplianceAttestationFormats(t *testing.T) {
 			require.Error(t, opts.Validate(), format)
 		}
 	})
+}
+
+// The attestation of the check is written to a file next to the table,
+// signed when asked to.
+func TestComplianceAttestCheck(t *testing.T) {
+	t.Parallel()
+	passed := map[string]string{"01": papi.StatusPASS, "02": papi.StatusPASS}
+	newOpts := func(t *testing.T, controls map[string]string) *complianceOptions {
+		t.Helper()
+		opts := newComplianceOptions()
+		opts.Framework = complianceFramework
+		opts.Subject = "sha256:" + complianceDigest
+		opts.ResultFiles = []string{complianceResults(t, controls)}
+		opts.AttestCheck = true
+		opts.AttestationPath = filepath.Join(t.TempDir(), "check.intoto.json")
+		return opts
+	}
+	run := func(t *testing.T, opts *complianceOptions) (string, error) {
+		t.Helper()
+		require.NoError(t, opts.Validate())
+		var out bytes.Buffer
+		c := &cobra.Command{}
+		c.SetOut(&out)
+		c.SetContext(t.Context())
+		_, err := opts.Run(c)
+		return out.String(), err
+	}
+
+	t.Run("defaults", func(t *testing.T) {
+		t.Parallel()
+		opts := newComplianceOptions()
+		require.False(t, opts.AttestCheck)
+		require.Equal(t, "vsa", opts.AttestFormat)
+		require.Equal(t, "compliance.intoto.json", opts.AttestationPath)
+	})
+
+	t.Run("table-and-file", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, passed)
+		out, err := run(t, opts)
+		require.NoError(t, err)
+		require.Contains(t, out, "Compliance Check")
+
+		data, err := os.ReadFile(opts.AttestationPath)
+		require.NoError(t, err)
+		statement := map[string]any{}
+		require.NoError(t, json.Unmarshal(data, &statement))
+		require.Equal(t, "https://slsa.dev/verification_summary/v1", statement["predicateType"])
+	})
+
+	t.Run("svr-file", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, passed)
+		opts.AttestFormat = "svr"
+		_, err := run(t, opts)
+		require.NoError(t, err)
+
+		data, err := os.ReadFile(opts.AttestationPath)
+		require.NoError(t, err)
+		require.Contains(t, string(data), "https://in-toto.io/attestation/svr/v0.1")
+	})
+
+	// The table is written, the attestation is refused and no file is left
+	t.Run("nothing-to-attest", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, map[string]string{})
+		opts.AllowNotEvaluated = true
+		out, err := run(t, opts)
+		require.ErrorIs(t, err, attest.ErrNothingChecked)
+		require.Contains(t, out, "NOT_EVALUATED")
+		require.NoFileExists(t, opts.AttestationPath)
+	})
+
+	// The signer signs the file and the attestation on the output
+	t.Run("signed", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, passed)
+		opts.Format = "svr"
+		opts.Sign = true
+		opts.SignerSet.Keys.PrivateKeyPaths = []string{compliancePrivateKey(t)}
+		out, err := run(t, opts)
+		require.NoError(t, err)
+
+		data, err := os.ReadFile(opts.AttestationPath)
+		require.NoError(t, err)
+		for name, signed := range map[string]string{"output": out, "file": string(data)} {
+			envelope := map[string]any{}
+			require.NoError(t, json.Unmarshal([]byte(signed), &envelope), name)
+			require.Equal(t, "application/vnd.in-toto+json", envelope["payloadType"], name)
+			require.Len(t, envelope["signatures"], 1, name)
+		}
+	})
+
+	t.Run("validate", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, passed)
+		opts.AttestFormat = "ampel"
+		require.ErrorContains(t, opts.Validate(), "invalid attestation format")
+
+		opts = newOpts(t, passed)
+		opts.AttestationPath = ""
+		require.ErrorContains(t, opts.Validate(), "--results-path")
+
+		// Nothing to sign
+		opts = newOpts(t, passed)
+		opts.AttestCheck = false
+		opts.Sign = true
+		opts.SignerSet.Keys.PrivateKeyPaths = []string{compliancePrivateKey(t)}
+		require.ErrorContains(t, opts.Validate(), "nothing to sign")
+
+		// The format of a file not written is not checked
+		opts = newOpts(t, passed)
+		opts.AttestCheck = false
+		opts.AttestFormat = "ampel"
+		require.NoError(t, opts.Validate())
+	})
+}
+
+// compliancePrivateKey writes a private key to sign with and returns its
+// path.
+func compliancePrivateKey(t *testing.T) string {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "signing.key")
+	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600))
+	return path
 }
