@@ -164,7 +164,8 @@ func WithCollectorInits(inits ...string) FnOpt {
 }
 
 // Check checks a subject against the framework at a location: a URL, or
-// the path of a file or of a directory, with a gemara or an OSCAL catalog.
+// the path of a file or of a directory, with a gemara catalog, an OSCAL
+// catalog or an OSCAL profile.
 func (c *Checker) Check(
 	ctx context.Context, opts *Options, location string, subject attestation.Subject,
 ) (*Status, error) {

@@ -242,10 +242,10 @@ Checks if a subject meets a compliance framework, based on attested results
 of policy evaluations run on it.
 
 The framework is the location of its definition: a URL, or the path of a
-file or a directory, with a gemara or an OSCAL catalog. The check reads the
-results attestations (the results ampel verify attests, VSAs or SVRs), and
-tells for every control of the framework if it was evaluated on the subject
-and how it ended:
+file or a directory, with a gemara catalog, an OSCAL catalog or an OSCAL
+profile. The check reads the results attestations (the results ampel verify
+attests, VSAs or SVRs), and tells for every control of the framework if it
+was evaluated on the subject and how it ended:
 
   ampel compliance check --subject sha256:6c3b... \
       https://example.com/framework.yaml results.intoto.json
