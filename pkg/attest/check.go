@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -18,6 +19,8 @@ import (
 	gointoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
 	fwk "github.com/policylabs/compliance"
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -108,9 +111,11 @@ func checkVSA(report *fwk.Report) *v1.VerificationSummary {
 		VerificationResult: resultStringToSLSAResult(report.Status),
 		VerifiedLevels:     checkLevels(report),
 	}
-	if source := checkPolicy(report); source != nil {
-		vsa.Policy.Uri = source.GetUri()
-		vsa.Policy.Digest = source.GetDigest()
+	// The policy of a VSA is a URI and a digest: it has nowhere to list
+	// what the definition imports.
+	if report.Framework != nil && report.Framework.Source != nil {
+		vsa.Policy.Uri = report.Framework.Source.URI
+		vsa.Policy.Digest = report.Framework.Source.Digest
 	}
 	if hasSLSAControl(vsa.GetVerifiedLevels()) {
 		vsa.SlsaVersion = slsaVersion
@@ -120,11 +125,14 @@ func checkVSA(report *fwk.Report) *v1.VerificationSummary {
 
 // checkSVR builds the SVR of a compliance check.
 func checkSVR(report *fwk.Report) (*svrpred.SimpleVerificationResult, error) {
-	policy := checkPolicy(report)
+	policy, err := checkPolicy(report)
+	if err != nil {
+		return nil, err
+	}
 	if policy == nil {
 		policy = &gointoto.ResourceDescriptor{}
 	}
-	policyAny, err := svrPolicyResourceDescriptor(policy)
+	policyAny, err := anypb.New(policy)
 	if err != nil {
 		return nil, fmt.Errorf("wrapping policy descriptor: %w", err)
 	}
@@ -138,17 +146,71 @@ func checkSVR(report *fwk.Report) (*svrpred.SimpleVerificationResult, error) {
 	}, nil
 }
 
+// policyImportsAnnotation is the annotation of the policy of a check that
+// lists the documents the definition of the framework imports.
+const policyImportsAnnotation = "imports"
+
 // checkPolicy returns the policy of a compliance check: the definition of
 // the framework, as it was loaded. Nil when the framework does not say
 // where it comes from.
-func checkPolicy(report *fwk.Report) *gointoto.ResourceDescriptor {
+//
+// A definition put together from other documents, as an OSCAL profile is
+// from the catalogs it selects its controls from, lists them in an
+// annotation with their digests: the digest of the profile does not tell
+// what the catalogs it names said when the check was done.
+func checkPolicy(report *fwk.Report) (*gointoto.ResourceDescriptor, error) {
 	if report.Framework == nil || report.Framework.Source == nil {
-		return nil
+		return nil, nil //nolint:nilnil // no policy is not an error
 	}
-	return &gointoto.ResourceDescriptor{
+	policy := &gointoto.ResourceDescriptor{
 		Uri:    report.Framework.Source.URI,
 		Digest: report.Framework.Source.Digest,
 	}
+	if imports := checkPolicyImports(report.Framework.Source); len(imports) > 0 {
+		annotations, err := structpb.NewStruct(map[string]any{policyImportsAnnotation: imports})
+		if err != nil {
+			return nil, fmt.Errorf("listing the imports of the framework: %w", err)
+		}
+		policy.Annotations = annotations
+	}
+	return policy, nil
+}
+
+// checkPolicyImports lists the documents the definition of a framework
+// imports, at any depth and each one once: the URI of each, when it was
+// fetched from one, and its digest.
+func checkPolicyImports(source *fwk.Source) []any {
+	imports := []any{}
+	seen := []*gointoto.ResourceDescriptor{}
+	var walk func(s *fwk.Source)
+	walk = func(s *fwk.Source) {
+		for _, imported := range s.Imports {
+			if imported == nil {
+				continue
+			}
+			rd := &gointoto.ResourceDescriptor{Uri: imported.URI, Digest: imported.Digest}
+			if (rd.GetUri() != "" || len(rd.GetDigest()) > 0) && !slices.ContainsFunc(seen, func(o *gointoto.ResourceDescriptor) bool {
+				return o.GetUri() == rd.GetUri() && maps.Equal(o.GetDigest(), rd.GetDigest())
+			}) {
+				seen = append(seen, rd)
+				entry := map[string]any{}
+				if rd.GetUri() != "" {
+					entry["uri"] = rd.GetUri()
+				}
+				if len(rd.GetDigest()) > 0 {
+					digest := map[string]any{}
+					for algo, value := range rd.GetDigest() {
+						digest[algo] = value
+					}
+					entry["digest"] = digest
+				}
+				imports = append(imports, entry)
+			}
+			walk(imported)
+		}
+	}
+	walk(source)
+	return imports
 }
 
 // checkLevels returns the levels a compliance check earned: a label for

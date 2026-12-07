@@ -151,6 +151,56 @@ func TestAttestCheckSVR(t *testing.T) {
 	}, predicate["verifier"])
 }
 
+// The definition of a framework put together from other documents, as an
+// OSCAL profile is, lists them in the policy of an SVR. The policy of a
+// VSA has nowhere to.
+func TestAttestCheckImports(t *testing.T) {
+	t.Parallel()
+	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
+	catalog := &fwk.Source{
+		URI:    "https://example.com/catalog.json",
+		Digest: map[string]string{"sha256": "cccc"},
+	}
+	report.Framework.Source.Imports = []*fwk.Source{
+		{
+			URI:     "https://example.com/base.json",
+			Digest:  map[string]string{"sha256": "bbbb"},
+			Imports: []*fwk.Source{catalog, {Digest: map[string]string{"sha256": "dddd"}}},
+		},
+		// Imported twice, listed once. One that says nothing is not.
+		catalog,
+		nil,
+		{},
+	}
+
+	statement := attestCheck(t, report, "svr")
+	predicate, ok := statement["predicate"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, map[string]any{
+		"id": ampelVerifierID,
+		"policy": map[string]any{
+			"uri":    "https://example.com/framework.yaml",
+			"digest": map[string]any{"sha256": "ffff"},
+			"annotations": map[string]any{
+				"imports": []any{
+					map[string]any{"uri": "https://example.com/base.json", "digest": map[string]any{"sha256": "bbbb"}},
+					map[string]any{"uri": "https://example.com/catalog.json", "digest": map[string]any{"sha256": "cccc"}},
+					// A file has no URI
+					map[string]any{"digest": map[string]any{"sha256": "dddd"}},
+				},
+			},
+		},
+	}, predicate["verifier"])
+
+	statement = attestCheck(t, report, "vsa")
+	predicate, ok = statement["predicate"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, map[string]any{
+		"uri":    "https://example.com/framework.yaml",
+		"digest": map[string]any{"sha256": "ffff"},
+	}, predicate["policy"])
+}
+
 func TestAttestCheckRefused(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
