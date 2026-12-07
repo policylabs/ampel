@@ -1,0 +1,213 @@
+# Compliance Checks
+
+A policy evaluation says whether a subject meets the policies it was
+verified against. A compliance check answers a wider question: does the
+subject meet a whole security framework, such as the OpenSSF OSPS Baseline?
+
+`ampel compliance check` answers it from results that already exist. It
+evaluates no policy: it takes the definition of a framework and the attested
+results of the evaluations run on a subject, and crosses the two. Every
+control of the framework gets a status, and the framework gets one overall.
+
+```shell
+ampel compliance check --subject sha256:6c3b5f1e... \
+    https://example.com/osps-baseline.gemara.yaml results.intoto.json
+```
+
+The check needs three things: a framework, a subject and results.
+
+## The Framework
+
+The first argument is the location of the framework definition: a URL, or
+the path of a file or of a directory. Two formats are read:
+
+- A [gemara](https://github.com/gemaraproj/gemara) control catalog.
+- An [OSCAL](https://pages.nist.gov/OSCAL/) catalog.
+
+OSCAL profile documents, which select controls from a catalog, are not read
+yet. A resolved profile catalog is a plain catalog and loads as is.
+
+By default every control of the framework is checked. `--profile` narrows
+the check to one profile of the framework, for example a maturity level.
+Profiles are defined in gemara catalogs, where they are the applicability
+groups of the requirements. An OSCAL catalog has none.
+
+## The Subject
+
+`--subject` names what is checked. It is required, and takes a digest
+(`sha256:6c3b...`) or the path of a file to hash. Only results about that
+subject count: results about anything else are set aside.
+
+## The Results
+
+Results are the attestations of policy evaluations. Three kinds are read:
+
+- The results `ampel verify` attests with `--attest-results`.
+- [SLSA Verification Summary Attestations](https://slsa.dev/spec/v1.1/verification_summary) (VSA).
+- [Simple Verification Results](https://github.com/in-toto/attestation/blob/main/spec/predicates/svr.md) (SVR).
+
+They can come from two places.
+
+**Files** are given after the framework, or with `-a`/`--attestation`. As
+they are handed over by whoever runs the command, they are read even when
+unsigned, with a warning.
+
+**Collectors** fetch the results of the subject from where attestations are
+stored, with `-c`/`--collector`, using the same init strings as
+`ampel verify`:
+
+```shell
+ampel compliance check --subject sha256:6c3b5f1e... \
+    --collector jsonl:attestations.jsonl --key signer.pub \
+    osps-baseline.gemara.yaml
+```
+
+Results a collector fetches are only read when their signature verifies.
+Give the public keys to verify them with in `-k`/`--key`.
+
+In both cases `--signer` pins the identities results are accepted from.
+With any identity pinned, unsigned results are refused wherever they come
+from, and so are results signed by someone else.
+
+An attestation that is not read is reported with a warning and counted
+under the table. It does not fail the check by itself, but whatever it
+would have said is missing.
+
+### Matching Results to the Framework
+
+Policies are tied to controls by their authors, and the results carry
+[a summary of them](06-eval-results.md#the-compliance-summary). The check
+decides which results speak of the framework in this order:
+
+1. The results declare the definition of their framework, and its URI is
+   the one the framework was loaded from. A framework read from a file has
+   no URL: give it one with `--framework-uri`.
+2. The results name the framework by an identifier given in
+   `--framework-id` (for example `--framework-id OSPS`), or by the
+   identifier of the definition itself.
+3. The full label of the control (`OSPS-AC-03`) exists in the framework.
+   This is the only way for VSAs and SVRs, which carry labels and nothing
+   else.
+
+## How the Status Is Computed
+
+A control is made of requirements. Each requirement takes its status from
+the results bound to it:
+
+- When several results speak of the same requirement, the latest result of
+  each policy counts. Across policies, any failure fails it.
+- A result bound to a control and to none of its requirements counts for
+  every requirement of the control that has no result of its own.
+
+| Status | Meaning |
+| --- | --- |
+| `PASS` | Everything the check asked for passed. |
+| `SOFTFAIL` | Something failed in a policy that is not enforced. |
+| `FAIL` | A requirement failed, or one that was asked for has no results. |
+| `PARTIAL` | Some requirements of a control passed and nothing says the others were evaluated. |
+| `NOT_EVALUATED` | Nothing says it was evaluated. |
+| `SKIPPED` | It was left out of the check with `--skip`. |
+| `NOT_APPLICABLE` | The profile does not ask for it. |
+
+Two flags change what is asked for:
+
+- `--skip` leaves controls or requirements out of the check. They are
+  reported as skipped and do not count.
+- `--allow-not-evaluated` keeps controls with no results from failing the
+  check. The check then passes when nothing that was evaluated failed, but
+  it is marked as incomplete. When nothing at all was evaluated the status
+  is `NOT_EVALUATED`, not a pass.
+
+## Output
+
+By default the check is printed as a table: the framework, the status, the
+subject and the count of controls by status, followed by a row for each
+control and one for each of its requirements, with the policies behind
+each status.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ⬤⬤⬤AMPEL: Compliance Check                                                   │
+├────────────────────┬─────────────────────────────────────────────────────────┤
+│ Framework          │ Test Framework v1                                       │
+├────────────────────┼─────────────────────────────────────────────────────────┤
+│ Status             │ ● FAIL                                                  │
+├────────────────────┼─────────────────────────────────────────────────────────┤
+│ Subject            │ sha256:ec5cbb4dfea31ebb0a69499dbdc77dc6655a9faac2c24183 │
+│                    │ b0e4dfe378f98684                                        │
+├────────────────────┼─────────────────────────────────────────────────────────┤
+│ Controls           │ 2 checked: 1 PASS, 1 NOT_EVALUATED                      │
+├────────────────────┼─────────────────┬───────────────────────────────────────┤
+│ Control            │ Status          │ Details                               │
+├────────────────────┼─────────────────┼───────────────────────────────────────┤
+│ TEST-AC-01         │ ● PASS          │ Use MFA                               │
+│                    │                 │ policy-01                             │
+├────────────────────┼─────────────────┼───────────────────────────────────────┤
+│   TEST-AC-01.01    │ ● PASS          │ as the control                        │
+├────────────────────┼─────────────────┼───────────────────────────────────────┤
+│   TEST-AC-01.02    │ ● PASS          │ as the control                        │
+├────────────────────┼─────────────────┼───────────────────────────────────────┤
+│ TEST-AC-02         │ ○ NOT_EVALUATED │ Protect the main branch               │
+├────────────────────┼─────────────────┼───────────────────────────────────────┤
+│   TEST-AC-02.01    │ ○ NOT_EVALUATED │ no results                            │
+└────────────────────┴─────────────────┴───────────────────────────────────────┘
+```
+
+### Attesting the Check
+
+The check can itself be attested, as a VSA or an SVR:
+
+- `--format vsa` or `--format svr` prints the attestation in place of the
+  table.
+- `--attest-results` writes it to a file next to whatever is printed.
+  `--attest-format` picks `vsa`, the default, or `svr`, and
+  `--results-path` the file, `compliance.intoto.json` unless told
+  otherwise.
+- `--sign` signs the attestation, with the same
+  [signing options](06-eval-results.md#signing-the-results-attestations) as `ampel verify`.
+
+In the attestation:
+
+- The **policy** is the definition of the framework: its URI and digest.
+- The **input attestations** are the results the check counted.
+- The **verified levels** of a VSA, or the properties of an SVR, are the
+  controls that passed, written as labels (`OSPS_AC_03`).
+- When the whole check passed with nothing left without evaluating, one
+  more level says the subject meets the framework: its identifier and the
+  profile checked, in upper case (`OSPS_BASELINE_MATURITY_1`). A check that
+  passed with `--allow-not-evaluated` and gaps claims its controls only.
+- The **verification result** of a VSA is `PASSED` for `PASS` and
+  `SOFTFAIL`, and `FAILED` for `FAIL`.
+
+A check that evaluated nothing has no verdict, and is not attested.
+
+The attestation of a check is a summary like any other, so it can be the
+results of a later check of the same subject.
+
+## Exit Codes
+
+As `ampel verify`, the command exits with zero when the subject passed,
+enforced or not (`PASS`, `SOFTFAIL`), and non-zero otherwise: on `FAIL`,
+when nothing was evaluated or asked for, and on any error.
+`--exit-code=false` always exits zero when the check ran.
+
+## Flags
+
+| Flag | Purpose |
+| --- | --- |
+| `-s`, `--subject` | Subject to check: a digest or the path of a file. Required. |
+| `--profile` | Profile or level of the framework to check instead of all of it. |
+| `--framework-id` | Identifiers policies name the framework by. |
+| `--framework-uri` | Canonical URI of a framework read from a file. |
+| `-a`, `--attestation` | Results attestations to read. Admits unsigned. |
+| `-c`, `--collector` | Collectors to fetch the results of the subject from. Signed results only. |
+| `-k`, `--key` | Public keys to verify signatures with. |
+| `--signer` | Signer identities to accept results from. |
+| `--skip` | Controls or requirements to leave out of the check. |
+| `--allow-not-evaluated` | Do not fail on controls with no results. |
+| `-f`, `--format` | Output format: `tty`, `vsa` or `svr`. |
+| `--attest-results` | Write the attestation of the check to `--results-path`. |
+| `--attest-format` | Format of that attestation: `vsa` or `svr`. |
+| `--results-path` | Path of the attestation of the check. |
+| `--sign` | Sign the attestation of the check. |
+| `--exit-code` | Exit non-zero when the framework is not met. On by default. |

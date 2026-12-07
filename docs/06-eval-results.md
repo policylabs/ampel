@@ -134,6 +134,9 @@ When a set chains to other subjects, a VSA reports what was verified on
 them as dependency levels: each of those subjects counts once towards
 every control that passed on it.
 
+To learn if a subject meets a whole framework from these results, see
+[Compliance Checks](07-compliance-checks.md).
+
 ## Embedding the Evidence
 
 The results reference each attestation a policy was evaluated on by where it

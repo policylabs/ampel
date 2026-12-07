@@ -127,6 +127,17 @@ network access. Start there if you learn by poking at things.
   - Displaying Results
     - Display Drivers
 
+- [Compliance Checks](07-compliance-checks.md)
+  - The Framework
+  - The Subject
+  - The Results
+    - Matching Results to the Framework
+  - How the Status Is Computed
+  - Output
+    - Attesting the Check
+  - Exit Codes
+  - Flags
+
 - Appendix A: The AMPEL CEL Runtime
   - The Runtime Environment
   - AMPEL Functions
