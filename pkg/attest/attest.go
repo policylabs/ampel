@@ -36,6 +36,12 @@ const ampelVerifierID = "https://carabiner.dev/ampel@v1"
 // attestation format.
 const formatAmpel = "ampel"
 
+// formatVSA and formatSVR are the names of the summary formats.
+const (
+	formatVSA = "vsa"
+	formatSVR = "svr"
+)
+
 // ResultsAttester writes a results attestation in the format chosen
 // per call via WithFormat. The "ampel" format produces an in-toto
 // statement carrying a predicates.ResultSet; "vsa" and "svr" route
@@ -125,8 +131,8 @@ func (verdictFormat) SupportsStatus(status string) bool {
 func defaultFormats() map[string]Format {
 	return map[string]Format{
 		formatAmpel: ampelFormat{},
-		"vsa":       verdictFormat{attest: attestVSA},
-		"svr":       verdictFormat{attest: attestSVR},
+		formatVSA:   verdictFormat{attest: attestVSA},
+		formatSVR:   verdictFormat{attest: attestSVR},
 	}
 }
 

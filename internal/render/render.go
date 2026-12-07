@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 
+	fwk "github.com/policylabs/compliance"
 	papi "github.com/policylabs/policy/api/v1"
 
 	"github.com/policylabs/ampel/internal/drivers/attester"
@@ -88,6 +89,44 @@ type Driver interface {
 	// SupportsStatus reports whether results with the status can be
 	// rendered.
 	SupportsStatus(status string) bool
+}
+
+// ComplianceDriver renders the report of a compliance check in one output
+// format. It is its own interface as not every format of the evaluation
+// results has a rendering of a check.
+type ComplianceDriver interface {
+	RenderCompliance(w io.Writer, report *fwk.Report) error
+}
+
+// ComplianceFormats returns the names of the registered drivers that
+// render compliance checks.
+func ComplianceFormats() []string {
+	LoadDefaultDrivers()
+	drMtx.Lock()
+	defer drMtx.Unlock()
+	formats := []string{}
+	for name, d := range drivers {
+		if _, ok := d.(ComplianceDriver); ok {
+			formats = append(formats, name)
+		}
+	}
+	slices.Sort(formats)
+	return formats
+}
+
+// GetComplianceDriver returns the driver that renders compliance checks
+// in a format.
+func GetComplianceDriver(format string) (ComplianceDriver, error) {
+	LoadDefaultDrivers()
+	d := GetDriverBytType(format)
+	if d == nil {
+		return nil, fmt.Errorf("no rendering driver for format %q", format)
+	}
+	cd, ok := d.(ComplianceDriver)
+	if !ok {
+		return nil, fmt.Errorf("format %q does not render compliance checks", format)
+	}
+	return cd, nil
 }
 
 type Engine struct {

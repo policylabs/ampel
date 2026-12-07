@@ -10,6 +10,7 @@ import (
 	"github.com/fatih/color"
 	gww "github.com/mitchellh/go-wordwrap"
 	"github.com/policylabs/attestation"
+	fwk "github.com/policylabs/compliance"
 	papi "github.com/policylabs/policy/api/v1"
 )
 
@@ -49,6 +50,13 @@ func (d *Decorator) StatusToDot(status string) string {
 	case papi.StatusSOFTFAIL:
 		return y("●")
 	case papi.StatusSKIP:
+		return w2("○")
+	// The statuses only a compliance check gives
+	case fwk.StatusPartial:
+		return y("◐")
+	case fwk.StatusNotEvaluated:
+		return w1("○")
+	case fwk.StatusSkipped, fwk.StatusNotApplicable:
 		return w2("○")
 	default:
 		return "?"

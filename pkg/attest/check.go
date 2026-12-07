@@ -1,0 +1,234 @@
+// SPDX-FileCopyrightText: Copyright 2026 The Policy Labs Project Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package attest
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	svrpred "github.com/in-toto/attestation/go/predicates/svr/v01"
+	v1 "github.com/in-toto/attestation/go/predicates/vsa/v1"
+	gointoto "github.com/in-toto/attestation/go/v1"
+	"github.com/policylabs/attestation"
+	fwk "github.com/policylabs/compliance"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// The check of a subject against a compliance framework is attested as a
+// summary: a VSA or an SVR. Its policy is the definition of the framework,
+// its input attestations are the results the check read, and its levels
+// are the controls of the framework that passed. When the whole check
+// passed, with nothing left without evaluating, one more level names the
+// framework and the profile checked.
+
+// ErrNothingChecked is returned when asked to attest a compliance check
+// that evaluated nothing: there is no PASSED or FAILED to report.
+var ErrNothingChecked = errors.New(
+	"a compliance check that evaluated nothing cannot be attested as a VSA or SVR",
+)
+
+// ErrCheckFormat is returned when asked to attest a compliance check in a
+// format that is not a summary.
+var ErrCheckFormat = errors.New("a compliance check is attested as a vsa or an svr")
+
+// now is the clock of the attestations of a check, replaced in tests.
+var now = time.Now
+
+// AttestCheckTo writes to w the attestation of a compliance check, in the
+// summary format chosen with WithFormat: "vsa" or "svr".
+func (a *ResultsAttester) AttestCheckTo(w io.Writer, report *fwk.Report, opts ...FnOpt) error {
+	o := a.defaults
+	for _, fn := range opts {
+		fn(&o)
+	}
+	if report == nil {
+		return errors.New("no compliance report to attest")
+	}
+	if report.Subject == nil || len(report.Subject.Digest) == 0 {
+		return errors.New("the compliance report has no subject to attest")
+	}
+	switch report.Status {
+	case fwk.StatusPass, fwk.StatusSoftFail, fwk.StatusFail:
+	default:
+		return fmt.Errorf("check status %s: %w", report.Status, ErrNothingChecked)
+	}
+
+	subject := &gointoto.ResourceDescriptor{
+		Name:   report.Subject.Name,
+		Uri:    report.Subject.URI,
+		Digest: report.Subject.Digest,
+	}
+	switch o.Format {
+	case formatVSA:
+		return writeVSAStatement(w, subject, checkVSA(report), o)
+	case formatSVR:
+		svr, err := checkSVR(report)
+		if err != nil {
+			return err
+		}
+		return writeSVRStatement(w, subject, svr, o)
+	default:
+		return fmt.Errorf("format %q: %w", o.Format, ErrCheckFormat)
+	}
+}
+
+// AttestCheckToFile writes the attestation of a compliance check to path,
+// truncating any existing file. The attestation is rendered in full before
+// the file is touched, so a refused or failed attestation leaves no file
+// behind.
+func (a *ResultsAttester) AttestCheckToFile(path string, report *fwk.Report, opts ...FnOpt) error {
+	var buf bytes.Buffer
+	if err := a.AttestCheckTo(&buf, report, opts...); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil { //nolint:gosec // an attestation is meant to be read
+		return fmt.Errorf("writing the attestation of the check: %w", err)
+	}
+	return nil
+}
+
+// CheckFormats are the formats a compliance check can be attested in.
+var CheckFormats = []string{formatSVR, formatVSA}
+
+// checkVSA builds the VSA of a compliance check.
+func checkVSA(report *fwk.Report) *v1.VerificationSummary {
+	vsa := &v1.VerificationSummary{
+		Verifier:           &v1.VerificationSummary_Verifier{Id: ampelVerifierID},
+		TimeVerified:       timestamppb.New(now()),
+		ResourceUri:        report.Subject.URI,
+		Policy:             &v1.VerificationSummary_Policy{},
+		InputAttestations:  subjectsToSummaryInputs(checkInputs(report)),
+		VerificationResult: resultStringToSLSAResult(report.Status),
+		VerifiedLevels:     checkLevels(report),
+	}
+	if source := checkPolicy(report); source != nil {
+		vsa.Policy.Uri = source.GetUri()
+		vsa.Policy.Digest = source.GetDigest()
+	}
+	if hasSLSAControl(vsa.GetVerifiedLevels()) {
+		vsa.SlsaVersion = slsaVersion
+	}
+	return vsa
+}
+
+// checkSVR builds the SVR of a compliance check.
+func checkSVR(report *fwk.Report) (*svrpred.SimpleVerificationResult, error) {
+	policy := checkPolicy(report)
+	if policy == nil {
+		policy = &gointoto.ResourceDescriptor{}
+	}
+	policyAny, err := svrPolicyResourceDescriptor(policy)
+	if err != nil {
+		return nil, fmt.Errorf("wrapping policy descriptor: %w", err)
+	}
+	return &svrpred.SimpleVerificationResult{
+		Verifier: &svrpred.SimpleVerificationResult_Verifier{
+			Id:     ampelVerifierID,
+			Policy: policyAny,
+		},
+		TimeCreated: timestamppb.New(now()),
+		Properties:  checkLevels(report),
+	}, nil
+}
+
+// checkPolicy returns the policy of a compliance check: the definition of
+// the framework, as it was loaded. Nil when the framework does not say
+// where it comes from.
+func checkPolicy(report *fwk.Report) *gointoto.ResourceDescriptor {
+	if report.Framework == nil || report.Framework.Source == nil {
+		return nil
+	}
+	return &gointoto.ResourceDescriptor{
+		Uri:    report.Framework.Source.URI,
+		Digest: report.Framework.Source.Digest,
+	}
+}
+
+// checkLevels returns the levels a compliance check earned: a label for
+// each control that passed and, when the whole check passed with nothing
+// left without evaluating, the label of the framework.
+func checkLevels(report *fwk.Report) []string {
+	labels := []string{}
+	for _, control := range report.Controls {
+		if control.Status != fwk.StatusPass || control.Control == nil {
+			continue
+		}
+		label := strings.ReplaceAll(control.Control.ID, "-", "_")
+		if label != "" && !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
+	if report.Status == fwk.StatusPass && report.Complete {
+		if label := FrameworkLabel(report.Framework, report.Profile); label != "" && !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
+	return labels
+}
+
+// FrameworkLabel returns the level that says a subject meets a whole
+// framework, or one profile of it: the identifier of the framework and
+// the profile in upper case, with anything that is not a letter or a
+// digit as an underscore (OSPS_BASELINE_MATURITY_1). It is empty for a
+// framework with no identifier.
+func FrameworkLabel(framework *fwk.Framework, profile string) string {
+	if framework == nil {
+		return ""
+	}
+	label := labelPart(framework.ID)
+	if label == "" {
+		return ""
+	}
+	if p := labelPart(profile); p != "" {
+		label += "_" + p
+	}
+	return label
+}
+
+// labelPart rewrites an identifier as part of a level label.
+func labelPart(id string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(id)) {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case b.Len() > 0 && !strings.HasSuffix(b.String(), "_"):
+			b.WriteRune('_')
+		}
+	}
+	return strings.Trim(b.String(), "_")
+}
+
+// checkInputs returns the attestations a compliance check drew its
+// outcome from: those of the evidence it counted, each one once.
+func checkInputs(report *fwk.Report) []attestation.Subject {
+	inputs := []attestation.Subject{}
+	add := func(evidence []*fwk.Evidence) {
+		for _, e := range evidence {
+			if e.Attestation == nil || len(e.Attestation.Digest) == 0 {
+				continue
+			}
+			input := &gointoto.ResourceDescriptor{
+				Uri:    e.Attestation.URI,
+				Digest: e.Attestation.Digest,
+			}
+			if !subjectInList(inputs, input) {
+				inputs = append(inputs, input)
+			}
+		}
+	}
+	for _, control := range report.Controls {
+		add(control.Evidence)
+		for _, req := range control.Requirements {
+			add(req.Evidence)
+		}
+	}
+	return inputs
+}

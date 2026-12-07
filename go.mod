@@ -8,7 +8,7 @@ require (
 	github.com/carabiner-dev/command v0.3.4
 	github.com/carabiner-dev/hasher v0.3.0
 	github.com/carabiner-dev/osv v0.1.2
-	github.com/carabiner-dev/termtable v1.1.1
+	github.com/carabiner-dev/termtable v1.1.2
 	github.com/fatih/color v1.19.0
 	github.com/in-toto/attestation v1.2.0
 	github.com/jedib0t/go-pretty/v6 v6.9.3
@@ -27,9 +27,17 @@ require (
 	sigs.k8s.io/release-utils v0.12.5
 )
 
-require github.com/carabiner-dev/model-signing v0.2.0
+require (
+	github.com/carabiner-dev/model-signing v0.2.0
+	github.com/policylabs/compliance v0.0.0-20261203045917-df1a0deb2b1f
+)
 
-require go.opentelemetry.io/otel/log v1.47.0 // indirect
+require (
+	github.com/defenseunicorns/go-oscal v0.7.2 // indirect
+	github.com/gemaraproj/go-gemara v0.13.0 // indirect
+	github.com/goccy/go-yaml v1.19.2 // indirect
+	go.opentelemetry.io/otel/log v1.47.0 // indirect
+)
 
 require (
 	dario.cat/mergo v1.0.2 // indirect

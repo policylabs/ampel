@@ -1,0 +1,402 @@
+// SPDX-FileCopyrightText: Copyright 2026 The Policy Labs Project Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+
+	keyOpts "github.com/carabiner-dev/command/keys"
+	"github.com/carabiner-dev/command/subject"
+	"github.com/carabiner-dev/hasher"
+	intoto "github.com/in-toto/attestation/go/v1"
+	"github.com/policylabs/attestation"
+	fwk "github.com/policylabs/compliance"
+	"github.com/policylabs/signer"
+	signerOpts "github.com/policylabs/signer/options"
+	"github.com/spf13/cobra"
+	"sigs.k8s.io/release-utils/helpers"
+
+	"github.com/policylabs/ampel/internal/render"
+	"github.com/policylabs/ampel/pkg/attest"
+	"github.com/policylabs/ampel/pkg/compliance"
+)
+
+const (
+	grpFramework = "framework"
+	grpCheck     = "check"
+
+	// formatTTY is the output format of the table on the terminal.
+	formatTTY = "tty"
+
+	// defaultCheckAttestationPath is where the attestation of a check is
+	// written. It is not the default of the evaluation results, which a
+	// check often reads.
+	defaultCheckAttestationPath = "compliance.intoto.json"
+)
+
+var complianceFlagGroups = []flagGroup{
+	{ID: grpSubject, Title: "Subject Specification:"},
+	{ID: grpFramework, Title: "Framework Options:"},
+	{ID: grpEvidence, Title: "Results Attestations:"},
+	{ID: grpResults, Title: "Check Attestation & Output:"},
+	{ID: grpSigning, Title: "Signing Flags:"},
+	{ID: grpCheck, Title: "Check Flags:"},
+}
+
+// complianceOptions are the options of the compliance check command.
+type complianceOptions struct {
+	compliance.Options
+
+	// KeyOptions are the public keys to verify signatures with.
+	KeyOptions keyOpts.Options
+
+	// Framework is the location of the definition of the framework.
+	Framework string
+
+	// Subject is what is checked: a digest (algo:value) or the path of
+	// a file to hash.
+	Subject string
+
+	// Collectors are the init strings of the repositories to fetch the
+	// results of the subject from.
+	Collectors []string
+
+	// Format is the output format: a table, or the attestation of the
+	// check as a VSA or an SVR.
+	Format string
+
+	// AttestCheck writes the attestation of the check to
+	// AttestationPath, in AttestFormat.
+	AttestCheck     bool
+	AttestFormat    string
+	AttestationPath string
+
+	// Sign signs the attestations of the check with the signer SignerSet
+	// configures.
+	Sign      bool
+	SignerSet *signerOpts.SignerSet
+
+	// SetExitCode makes the command exit non-zero when the subject does
+	// not meet the framework.
+	SetExitCode bool
+}
+
+func newComplianceOptions() *complianceOptions {
+	opts := &complianceOptions{
+		SetExitCode:     true,
+		Format:          formatTTY,
+		AttestFormat:    formatVSA,
+		AttestationPath: defaultCheckAttestationPath,
+		SignerSet:       signerOpts.DefaultSignerSet(),
+	}
+	// The results are handed over by whoever runs the command, so they
+	// are read even when unsigned, unless signer identities are pinned.
+	// Results fetched by a collector never get this treatment.
+	opts.AdmitUnverified = true
+	return opts
+}
+
+// AddFlags adds the flags of the check to a command.
+func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
+	o.KeyOptions.AddFlags(cmd)
+
+	cmd.Flags().StringVarP(
+		&o.Subject, "subject", "s", "", "subject to check: a hash (algo:value) or the path to a file",
+	)
+	cmd.Flags().StringVar(
+		&o.Profile, "profile", "", "profile/level of the framework to check instead of all",
+	)
+	cmd.Flags().StringSliceVar(
+		&o.FrameworkIDs, "framework-id", []string{}, "framework ID as declared in policies",
+	)
+	cmd.Flags().StringVar(
+		&o.FrameworkURI, "framework-uri", "", "canonical URI of a framework (when read from a file)",
+	)
+	cmd.Flags().StringSliceVarP(
+		&o.ResultFiles, "attestation", "a", []string{}, "results attestations to read (admits unsigned)",
+	)
+	cmd.Flags().StringSliceVarP(
+		&o.Collectors, "collector", "c", []string{}, "attestation collectors to fetch the results of the subject from (signed results only)",
+	)
+	cmd.Flags().StringSliceVar(
+		&o.IdentityStrings, "signer", []string{}, "define signer identities to accept results from",
+	)
+	cmd.Flags().StringSliceVar(
+		&o.Skip, "skip", []string{}, "controls or requirements to leave out of the check",
+	)
+	cmd.Flags().BoolVar(
+		&o.AllowNotEvaluated, "allow-not-evaluated", false, "don't fail on controls with no results",
+	)
+	cmd.Flags().BoolVar(
+		&o.SetExitCode, "exit-code", true, "exit non-zero when the framework is not met",
+	)
+	cmd.Flags().StringVarP(
+		&o.Format, "format", "f", formatTTY, fmt.Sprintf("output format %v", render.ComplianceFormats()),
+	)
+
+	groupFlags(cmd, grpSubject, "subject")
+	groupFlags(cmd, grpFramework, "profile", "framework-id", "framework-uri")
+	groupFlags(cmd, grpEvidence, "attestation", "collector", "key", "signer")
+	cmd.Flags().BoolVar(
+		&o.AttestCheck, "attest-results", false, "write an attestation of the check to --results-path",
+	)
+	cmd.Flags().StringVar(
+		&o.AttestFormat, "attest-format", o.AttestFormat, fmt.Sprintf("format used when attest-results is true %v", attest.CheckFormats),
+	)
+	cmd.Flags().StringVar(
+		&o.AttestationPath, "results-path", o.AttestationPath, "path to the attestation of the check",
+	)
+	cmd.Flags().BoolVar(
+		&o.Sign, "sign", false, "sign the attestation of the check",
+	)
+	o.SignerSet.AddFlags(cmd)
+
+	groupFlags(cmd, grpCheck, "skip", "allow-not-evaluated", "exit-code")
+	groupFlags(cmd, grpResults, "format", "attest-results", "attest-format", "results-path")
+	groupFlags(cmd, grpSigning, "sign")
+	groupFlagsByPrefix(cmd, grpSigning, "signing-", "sigstore-", "spiffe-")
+	registerFlagGroups(cmd, complianceFlagGroups...)
+	applyFlagGroupTemplate(cmd)
+}
+
+// Validate checks the options.
+func (o *complianceOptions) Validate() error {
+	errs := []error{}
+	if o.Framework == "" {
+		errs = append(errs, errors.New("no framework specified"))
+	}
+	if o.Subject == "" {
+		errs = append(errs, errors.New("no subject specified, use --subject"))
+	}
+	if _, err := render.GetComplianceDriver(o.Format); err != nil {
+		errs = append(errs, fmt.Errorf("%w, use one of %v", err, render.ComplianceFormats()))
+	}
+	if o.AttestCheck {
+		if !slices.Contains(attest.CheckFormats, o.AttestFormat) {
+			errs = append(errs, fmt.Errorf(
+				"invalid attestation format %q, use one of %v", o.AttestFormat, attest.CheckFormats,
+			))
+		}
+		if o.AttestationPath == "" {
+			errs = append(errs, errors.New("no path to write the attestation of the check to, use --results-path"))
+		}
+	}
+	if o.Sign {
+		if !o.AttestCheck && !o.stdoutIsAttestation() {
+			errs = append(errs, errors.New("--sign requires --attest-results or --format=vsa|svr (nothing to sign otherwise)"))
+		}
+		if err := o.SignerSet.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("validating signer config: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// SubjectDescriptor resolves the subject into a resource descriptor. As in
+// verify, anything shaped like a digest is one and never a file, so a file
+// cannot shadow a hash.
+func (o *complianceOptions) SubjectDescriptor() (attestation.Subject, error) {
+	switch {
+	case subject.LooksLikeDigest(o.Subject):
+		algo, val, err := subject.ParseDigest(o.Subject)
+		if err != nil {
+			return nil, fmt.Errorf("invalid subject hash %q: %w", o.Subject, err)
+		}
+		return &intoto.ResourceDescriptor{
+			Digest: map[string]string{string(algo): val},
+		}, nil
+	case helpers.Exists(o.Subject):
+		hashes, err := hasher.New().HashFiles([]string{o.Subject})
+		if err != nil {
+			return nil, fmt.Errorf("hashing subject file: %w", err)
+		}
+		return hashes.ToResourceDescriptors()[0], nil
+	default:
+		return nil, fmt.Errorf("unable to identify subject string %q", o.Subject)
+	}
+}
+
+func addCompliance(parentCmd *cobra.Command) {
+	cmd := &cobra.Command{
+		Short:             "check subjects against compliance frameworks",
+		Use:               "compliance",
+		PersistentPreRunE: initLogging,
+	}
+	cmd.AddCommand(newComplianceCheckCommand())
+	parentCmd.AddCommand(cmd)
+}
+
+func newComplianceCheckCommand() *cobra.Command {
+	opts := newComplianceOptions()
+	cmd := &cobra.Command{
+		Short: "check a subject against a compliance framework",
+		Long: fmt.Sprintf(`
+%s
+
+Checks if a subject meets a compliance framework, based on attested results
+of policy evaluations run on it.
+
+The framework is the location of its definition: a URL, or the path of a
+file or a directory, with a gemara or an OSCAL catalog. The check reads the
+results attestations (the results ampel verify attests, VSAs or SVRs), and
+tells for every control of the framework if it was evaluated on the subject
+and how it ended:
+
+  ampel compliance check --subject sha256:6c3b... \
+      https://example.com/framework.yaml results.intoto.json
+
+The subject meets the framework when every control it defines passes. A
+control with no results fails the check, unless --allow-not-evaluated is
+set. Use --profile to check one profile or level of the framework, and
+--skip to leave controls out.
+
+Results name the controls as the authors of the policies wrote them. When
+they do not declare the definition of their framework, tell the check the
+identifiers they name it by with --framework-id.
+
+Unsigned results are read when fed with -a|--attestation unless signer
+identities are pinned with --signer.
+
+Results can also be fetched by the subject from attestation collectors,
+with -c|--collector. Fetched results are only read when their signature
+verifies: give the keys to verify them with in --key.
+
+The check is written as a table. With --format vsa or --format svr it is
+written as an attestation instead: a summary whose policy is the framework,
+listing the controls that passed and, when the whole check passed, a level
+for the framework itself.
+
+To keep the table and also write the attestation to a file, use
+--attest-results, with --attest-format and --results-path. Add --sign to
+sign the attestation.
+
+The command exits non-zero when the subject does not meet the framework.
+`, AmpelBanner("compliance check")),
+		Use:  "check --subject SUBJECT FRAMEWORK [results...]",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			opts.Framework = args[0]
+			opts.ResultFiles = append(opts.ResultFiles, args[1:]...)
+			if err := opts.Validate(); err != nil {
+				return err
+			}
+			c.SilenceUsage = true
+			status, err := opts.Run(c)
+			if err != nil {
+				return err
+			}
+			if opts.exitNonZero(status.Report.Status) {
+				os.Exit(1)
+			}
+			return nil
+		},
+	}
+	opts.AddFlags(cmd)
+	return cmd
+}
+
+// Run runs the check and writes its outcome.
+func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
+	subj, err := o.SubjectDescriptor()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := o.KeyOptions.ParseKeys()
+	if err != nil {
+		return nil, err
+	}
+	o.Keys = keys
+
+	if err := loadRepositoryTypes(); err != nil {
+		return nil, fmt.Errorf("loading repository collector types: %w", err)
+	}
+	checker, err := compliance.New(compliance.WithCollectorInits(o.Collectors...))
+	if err != nil {
+		return nil, fmt.Errorf("creating the checker: %w", err)
+	}
+
+	status, err := checker.Check(c.Context(), &o.Options, o.Framework, subj)
+	if err != nil {
+		return nil, err
+	}
+	if err := o.writeComplianceReport(c.OutOrStdout(), status); err != nil {
+		return nil, err
+	}
+	return status, nil
+}
+
+// exitNonZero reports if the command must exit with a non-zero code for
+// the status of a check. As in verify, a subject that passed, enforced or
+// not, exits zero. Anything else does not show that it meets the
+// framework: a failure, or a check in which nothing was evaluated or
+// nothing was asked for.
+func (o *complianceOptions) exitNonZero(status string) bool {
+	if !o.SetExitCode {
+		return false
+	}
+	return status != fwk.StatusPass && status != fwk.StatusSoftFail
+}
+
+// stdoutIsAttestation reports if the output format is an attestation of
+// the check and not a rendering of it.
+func (o *complianceOptions) stdoutIsAttestation() bool {
+	return slices.Contains(attest.CheckFormats, o.Format)
+}
+
+// attester returns the attester of the check, which signs when the
+// options say so.
+func (o *complianceOptions) attester() (*attest.ResultsAttester, error) {
+	if !o.Sign {
+		return attest.New(), nil
+	}
+	s, err := signer.NewSignerFromSet(o.SignerSet)
+	if err != nil {
+		return nil, fmt.Errorf("building signer: %w", err)
+	}
+	return attest.New(attest.WithSigner(s)), nil
+}
+
+// writeComplianceReport writes the report of a check in the format of the
+// options: a table or the attestation of the check. Under the table it
+// tells of the attestations that were not read. The attestation goes to a
+// file as well when the options ask for it.
+//
+// The signer, when there is one, signs both the attestation written to the
+// output and the one written to the file.
+func (o *complianceOptions) writeComplianceReport(w io.Writer, status *compliance.Status) error {
+	attester, err := o.attester()
+	if err != nil {
+		return err
+	}
+
+	if o.stdoutIsAttestation() {
+		if err := attester.AttestCheckTo(w, status.Report, attest.WithFormat(o.Format)); err != nil {
+			return fmt.Errorf("attesting the check: %w", err)
+		}
+	} else {
+		driver, err := render.GetComplianceDriver(o.Format)
+		if err != nil {
+			return err
+		}
+		if err := driver.RenderCompliance(w, status.Report); err != nil {
+			return fmt.Errorf("rendering the check: %w", err)
+		}
+		if n := len(status.Rejected); n > 0 {
+			fmt.Fprintf(w, "Attestations not read: %d\n", n) //nolint:errcheck // terminal output
+		}
+	}
+
+	if o.AttestCheck {
+		if err := attester.AttestCheckToFile(
+			o.AttestationPath, status.Report, attest.WithFormat(o.AttestFormat),
+		); err != nil {
+			return fmt.Errorf("attesting the check: %w", err)
+		}
+	}
+	return nil
+}
