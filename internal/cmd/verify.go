@@ -724,6 +724,9 @@ func (opts *verifyOptions) Run() error {
 			opts.PolicyLocation,
 			options.WithIdentityString(opts.PolicyIdentityStrings...),
 			options.WithPublicKey(keys...),
+			// A signed policy is verified as the evidence is: the PKI
+			// the run trusts covers both.
+			options.WithSignatureVerifier(opts.SignatureVerifier),
 			options.WithVerifySignatures(opts.PolicyVerify),
 		)
 	}()
