@@ -151,6 +151,9 @@ func init() {
 // render under topical headings instead of one undifferentiated list.
 // The rest of the template (Usage, Aliases, Examples, subcommand
 // groups, Global Flags, Additional help topics) is unchanged.
+//
+// It is set on the root command and every command inherits it: one
+// that registered no groups renders its flags as a single list.
 const usageTemplate = `Usage:{{if .Runnable}}
   {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
   {{.CommandPath}} [command]{{end}}{{if gt (len .Aliases) 0}}
@@ -180,9 +183,3 @@ Additional help topics:{{range .Commands}}{{if .IsAdditionalHelpTopicCommand}}
 
 Use "{{.CommandPath}} [command]{{if .HasAvailableInheritedFlags}} [--help]{{end}}" for more information about a command.{{end}}
 `
-
-// applyFlagGroupTemplate installs the grouped-flags usage template on
-// cmd. Call after flags and groups are registered.
-func applyFlagGroupTemplate(cmd *cobra.Command) {
-	cmd.SetUsageTemplate(usageTemplate)
-}

@@ -232,8 +232,10 @@ empty:
   sigstore Bundle via the public-good instance with an interactive
   OIDC flow; for non-interactive CI use `--sigstore-oidc-token-file`.
 
-The full set of backend-specific flags appears under **Signing Flags**
-in `ampel verify --help`.
+`ampel verify --help` shows the flags most runs need under **Signing Flags**
+and ends with a count of the ones it left out. The full set of backend-specific
+flags appears with `ampel verify --help-all`, or one backend at a time with
+`--help-all=sigstore`, `--help-all=spiffe` or `--help-all=keys`.
 
 ### Output Shape
 

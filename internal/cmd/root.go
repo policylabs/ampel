@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/carabiner-dev/command"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/release-utils/log"
@@ -77,7 +78,20 @@ func New() *cobra.Command {
 	addVerify(rootCmd)
 	addCompliance(rootCmd)
 	rootCmd.AddCommand(version.WithFont("doom"))
+	installHelp(rootCmd)
 	return rootCmd
+}
+
+// installHelp sets up the help of the root command and of every command
+// under it: flags render under topical headings, and only the common
+// ones show. A help that leaves flags out ends with a note that counts
+// them by group, and --help-all shows them, all or those of one group.
+//
+// The tiered help extends the usage template in place when it is
+// installed, so the template goes first.
+func installHelp(root *cobra.Command) {
+	root.SetUsageTemplate(usageTemplate)
+	command.InstallTieredHelp(root)
 }
 
 func initLogging(*cobra.Command, []string) error {

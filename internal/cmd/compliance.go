@@ -168,7 +168,6 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	groupFlags(cmd, grpSigning, "sign")
 	groupFlagsByPrefix(cmd, grpSigning, "signing-", "sigstore-", "spiffe-")
 	registerFlagGroups(cmd, complianceFlagGroups...)
-	applyFlagGroupTemplate(cmd)
 }
 
 // Validate checks the options.
