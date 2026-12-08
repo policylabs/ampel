@@ -173,6 +173,10 @@ the PKI. The collectors that read files (`fs`, `release`, `git` and others) turn
 it into a signature attestation about the artifact, signed by the identity the
 certificate names, which a policy checks as any other.
 
+A policy signed with a certificate of the PKI verifies under the same trust.
+Pin who may sign it with `--policy-signer`, which takes the same `x509::`
+identities; a signed policy whose signature does not verify stops the run.
+
 `ampel compliance check` takes the same flags for the results it reads. Library
 callers set the `SignatureVerifier` verification option to a signer verifier
 built with the certificates to trust, and give it to the verifier too

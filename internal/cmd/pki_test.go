@@ -15,9 +15,11 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/policylabs/policy"
 	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 	signerOpts "github.com/policylabs/signer/options"
@@ -33,6 +35,9 @@ const (
 // of that PKI and a policy the evidence satisfies, all in files.
 type pkiFixture struct {
 	evidence, root, policy string
+
+	// signedPolicy is the policy, signed as the evidence is.
+	signedPolicy string
 
 	// signer is the principal of who signed the evidence: the
 	// fingerprint of the root's key and the name in the certificate.
@@ -98,19 +103,35 @@ func newPKIFixture(t *testing.T) *pkiFixture {
 		evidence: filepath.Join(dir, "scan.bundle.json"),
 		root:     filepath.Join(dir, "root.pem"),
 		policy:   filepath.Join(dir, "policy.json"),
+
+		signedPolicy: filepath.Join(dir, "policy.bundle.json"),
 	}
 	require.NoError(t, os.WriteFile(f.evidence, bundle.Bytes(), 0o600))
 	require.NoError(t, os.WriteFile(
 		f.root, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root.Raw}), 0o600,
 	))
-	require.NoError(t, os.WriteFile(f.policy, []byte(`{
+	policyData := []byte(`{
 		"id": "scanned",
 		"tenets": [{
 			"id": "clean",
 			"code": "predicates[0].data.findings == 0",
-			"predicates": {"types": ["`+pkiTestPredicate+`"]}
+			"predicates": {"types": ["` + pkiTestPredicate + `"]}
 		}]
-	}`), 0o600))
+	}`)
+	require.NoError(t, os.WriteFile(f.policy, policyData, 0o600))
+
+	statement, err := policy.NewSigner().Statement(policyData)
+	require.NoError(t, err)
+	statementJSON, err := statement.ToJson()
+	require.NoError(t, err)
+	artifact, err = signer.NewSigner().SignStatement(
+		statementJSON, signerOpts.WithKey(signingKey), signerOpts.WithCertificateChain(leaf),
+	)
+	require.NoError(t, err)
+	var signedPolicy bytes.Buffer
+	_, err = artifact.WriteTo(&signedPolicy)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(f.signedPolicy, signedPolicy.Bytes(), 0o600))
 	return f
 }
 
@@ -187,4 +208,49 @@ func TestVerifyCommandTrustsPKI(t *testing.T) {
 		"--expiration=false",
 	})
 	require.NoError(t, cmd.Execute(), out.String())
+}
+
+// A policy signed under a PKI verifies when the command is told to
+// trust the root of that PKI, the same trust the evidence gets, and its
+// signer can be pinned. Not trusted, the run stops at the policy.
+func TestVerifyCommandTrustsPKISignedPolicy(t *testing.T) {
+	t.Parallel()
+	f := newPKIFixture(t)
+
+	run := func(args ...string) (string, error) {
+		cmd, _ := newVerifyCommand()
+		cmd.PersistentPreRunE = nil
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(append([]string{
+			"sha256:" + pkiTestDigest,
+			"--policy", f.signedPolicy,
+			"--attestation", f.evidence,
+			"--expiration=false",
+		}, args...))
+		err := cmd.Execute()
+		return out.String(), err
+	}
+
+	t.Run("the pki is trusted", func(t *testing.T) {
+		t.Parallel()
+		out, err := run("--pki-trusted-certs", f.root, "--policy-signer", f.signer)
+		require.NoError(t, err, out)
+	})
+
+	t.Run("the pki is not trusted", func(t *testing.T) {
+		t.Parallel()
+		_, err := run()
+		require.ErrorContains(t, err, "policy signature verification failed")
+	})
+
+	t.Run("another signer is pinned", func(t *testing.T) {
+		t.Parallel()
+		_, err := run(
+			"--pki-trusted-certs", f.root,
+			"--policy-signer", "x509::sha256:"+strings.Repeat("0", 64)+"::email:release@example.com",
+		)
+		require.ErrorContains(t, err, "policy signature verification failed")
+	})
 }
