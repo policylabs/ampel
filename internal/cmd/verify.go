@@ -319,7 +319,6 @@ func (o *verifyOptions) groupFlags(cmd *cobra.Command) {
 	groupFlagsByPrefix(cmd, grpSigning, "signing-", "sigstore-", "spiffe-")
 
 	registerFlagGroups(cmd, verifyFlagGroups...)
-	applyFlagGroupTemplate(cmd)
 }
 
 // kind returns the subject kind in effect, artifact when none was set.
