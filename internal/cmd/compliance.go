@@ -84,6 +84,10 @@ type complianceOptions struct {
 	// SetExitCode makes the command exit non-zero when the subject does
 	// not meet the framework.
 	SetExitCode bool
+
+	// PKI holds the certificates of an organization's PKI to trust when
+	// verifying the signatures of results.
+	PKI *signerOpts.PKIVerifySet
 }
 
 func newComplianceOptions() *complianceOptions {
@@ -93,6 +97,7 @@ func newComplianceOptions() *complianceOptions {
 		AttestFormat:    formatVSA,
 		AttestationPath: defaultCheckAttestationPath,
 		SignerSet:       signerOpts.DefaultSignerSet(),
+		PKI:             signerOpts.DefaultPKIVerifySet(pkiFlagPrefix),
 	}
 	// The results are handed over by whoever runs the command, so they
 	// are read even when unsigned, unless signer identities are pinned.
@@ -104,6 +109,7 @@ func newComplianceOptions() *complianceOptions {
 // AddFlags adds the flags of the check to a command.
 func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	o.KeyOptions.AddFlags(cmd)
+	o.PKI.AddFlags(cmd)
 
 	cmd.Flags().StringVarP(
 		&o.Subject, "subject", "s", "", "subject to check: a hash (algo:value) or the path to a file",
@@ -142,6 +148,7 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	groupFlags(cmd, grpSubject, "subject")
 	groupFlags(cmd, grpFramework, "profile", "framework-id", "framework-uri")
 	groupFlags(cmd, grpEvidence, "attestation", "collector", "key", "signer")
+	groupFlags(cmd, grpEvidence, pkiFlagNames...)
 	cmd.Flags().BoolVar(
 		&o.AttestCheck, "attest-results", false, "write an attestation of the check to --results-path",
 	)
@@ -194,6 +201,7 @@ func (o *complianceOptions) Validate() error {
 			errs = append(errs, fmt.Errorf("validating signer config: %w", err))
 		}
 	}
+	errs = append(errs, validatePKI(o.PKI))
 	return errors.Join(errs...)
 }
 
@@ -311,6 +319,12 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 		return nil, err
 	}
 	o.Keys = keys
+
+	sigVerifier, err := pkiSignatureVerifier(o.PKI)
+	if err != nil {
+		return nil, err
+	}
+	o.SignatureVerifier = sigVerifier
 
 	if err := loadRepositoryTypes(); err != nil {
 		return nil, fmt.Errorf("loading repository collector types: %w", err)

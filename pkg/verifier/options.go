@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 
 	"github.com/policylabs/ampel/pkg/context"
@@ -106,6 +107,14 @@ type VerificationOptions struct {
 	// are advised to load only those keys required for each policy evaluation.
 	Keys []key.PublicKeyProvider
 
+	// SignatureVerifier verifies the signatures of attestations in place
+	// of the verifier shared by every envelope, which is built from the
+	// defaults of the signer library. Set it to verify with trust
+	// material of your own: the certificates of an organization's PKI
+	// (signer options TrustedCertificatesPEM), for example. Keys are
+	// still handed to it with each signature.
+	SignatureVerifier *signer.Verifier
+
 	// EnforceExpiration forces evaluations to fail when the policy or policy set
 	// expiration date has passed. If no expiration date is set, this setting is ignored.
 	EnforceExpiration bool
@@ -194,4 +203,15 @@ func NewVerificationOptions() VerificationOptions {
 func (vo *VerificationOptions) WithContextProvider(provider context.Provider) *VerificationOptions {
 	vo.ContextProviders = append(vo.ContextProviders, provider)
 	return vo
+}
+
+// verifyArgs returns what an envelope is handed to verify its
+// signatures: the keys and, when one is set, the verifier to use in
+// place of the shared default.
+func (vo *VerificationOptions) verifyArgs(keys []key.PublicKeyProvider) []any {
+	args := []any{keys}
+	if vo.SignatureVerifier != nil {
+		args = append(args, vo.SignatureVerifier)
+	}
+	return args
 }

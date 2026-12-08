@@ -27,6 +27,7 @@ import (
 	eampel "github.com/policylabs/compliance/evidence/ampel"
 	"github.com/policylabs/compliance/evidence/summary"
 	"github.com/policylabs/compliance/loader"
+	sgsigner "github.com/policylabs/signer"
 	sapi "github.com/policylabs/signer/api/v1"
 	"github.com/policylabs/signer/key"
 	"github.com/sirupsen/logrus"
@@ -74,6 +75,13 @@ type Options struct {
 
 	// Keys are the public keys to verify signatures with.
 	Keys []key.PublicKeyProvider
+
+	// SignatureVerifier verifies the signatures of the results in place
+	// of the verifier shared by every envelope, which is built from the
+	// defaults of the signer library. Set it to verify with trust
+	// material of your own: the certificates of an organization's PKI,
+	// for example.
+	SignatureVerifier *sgsigner.Verifier
 
 	// AdmitUnverified admits results that are unsigned, or whose
 	// signature cannot be verified, when no signer identity is pinned.
@@ -321,6 +329,9 @@ func (c *Checker) fetch(
 		return nil, nil
 	}
 	c.Collector.AddKeys(opts.Keys...)
+	if opts.SignatureVerifier != nil {
+		c.Collector.SetVerifier(opts.SignatureVerifier)
+	}
 
 	types := map[attestation.PredicateType]struct{}{}
 	for _, t := range resultsPredicateTypes() {
@@ -378,7 +389,11 @@ func admit(
 			continue
 		}
 		verified := false
-		if err := env.Verify(opts.Keys); err != nil {
+		args := []any{opts.Keys}
+		if opts.SignatureVerifier != nil {
+			args = append(args, opts.SignatureVerifier)
+		}
+		if err := env.Verify(args...); err != nil {
 			logrus.Debugf("verifying the signature of an attestation: %v", err)
 		} else if v := env.GetVerification(); v != nil {
 			verified = v.GetVerified()

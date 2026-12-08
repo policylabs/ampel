@@ -130,7 +130,9 @@ func TestPredicateVerificationMatchesIdKey(t *testing.T) {
 				Identities: []*sapi.Identity{
 					{
 						Key: &sapi.IdentityKey{
-							Id:   "SHA256:abc123",
+							// A fingerprint as OpenSSH prints it: the signer
+							// only matches ids that have the shape of one.
+							Id:   "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
 							Type: "ssh-ed25519",
 						},
 					},
@@ -141,7 +143,7 @@ func TestPredicateVerificationMatchesIdKey(t *testing.T) {
 
 	vars := testPredicateVars(pred)
 
-	got := evalBool(t, env, `predicate.verification.matchesId("key::ssh-ed25519::SHA256:abc123")`, vars)
+	got := evalBool(t, env, `predicate.verification.matchesId("key::ssh-ed25519::SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU")`, vars)
 	require.True(t, got)
 }
 

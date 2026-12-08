@@ -137,6 +137,10 @@ type verifyOptions struct {
 	PolicyKeyPaths        []string
 	Sign                  bool
 	SignerSet             *signerOpts.SignerSet
+
+	// PKI holds the certificates of an organization's PKI to trust when
+	// verifying the signatures of attestations.
+	PKI *signerOpts.PKIVerifySet
 }
 
 // addArtifactFlags adds the flags that name a file or digest subject. They
@@ -294,6 +298,7 @@ func (o *verifyOptions) AddFlags(cmd *cobra.Command) {
 		&o.Sign, "sign", false, "sign the results attestation",
 	)
 	o.SignerSet.AddFlags(cmd)
+	o.PKI.AddFlags(cmd)
 }
 
 // groupFlags buckets the flags registered on cmd under the --help headings.
@@ -303,6 +308,7 @@ func (o *verifyOptions) groupFlags(cmd *cobra.Command) {
 	groupFlags(cmd, grpSubject, "subject", "subject-file", "subject-hash", "platform", "ignore-path", "allow-symlinks")
 	groupFlags(cmd, grpPolicy, "policy", "pid", "policy-out", "policy-verify", "policy-key", "policy-signer", "expiration")
 	groupFlags(cmd, grpEvidence, "key", "attestation", "collector", "signer", "registry-attestations")
+	groupFlags(cmd, grpEvidence, pkiFlagNames...)
 	groupFlags(cmd, grpContext, "context", "context-json", "context-yaml", "context-env")
 	groupFlags(cmd, grpResults, "attest-results", "embed-evidence", "attest-format", "results-path", "format", "publish")
 	groupFlags(cmd, grpVerification, "exit-code", "allow-skip", "fail-skip", "workers", "allow-empty-set-chain", "skip-unsupported-runtime")
@@ -357,13 +363,19 @@ func (o *verifyOptions) SubjectDescriptor() (attestation.Subject, error) {
 }
 
 // LoadPublicKeys parses the public keys and loads them into the verification
-// options set.
+// options set, with the verifier that trusts the PKI certificates given.
 func (o *verifyOptions) LoadPublicKeys() error {
 	keys, err := o.ParseKeys()
 	if err != nil {
 		return err
 	}
 	o.Keys = keys
+
+	sigVerifier, err := pkiSignatureVerifier(o.PKI)
+	if err != nil {
+		return err
+	}
+	o.SignatureVerifier = sigVerifier
 	return nil
 }
 
@@ -422,6 +434,7 @@ func (o *verifyOptions) Validate() error {
 			errs = append(errs, fmt.Errorf("validating signer config: %w", err))
 		}
 	}
+	errs = append(errs, validatePKI(o.PKI))
 
 	return errors.Join(errs...)
 }
@@ -470,6 +483,7 @@ func newVerifyOptions() *verifyOptions {
 	opts := &verifyOptions{
 		VerificationOptions: verifier.NewVerificationOptions(),
 		SignerSet:           signerOpts.DefaultSignerSet(),
+		PKI:                 signerOpts.DefaultPKIVerifySet(pkiFlagPrefix),
 	}
 	// Attestations passed with --attestation are evidence the user chose to
 	// hand the verifier, so they are admitted even when unsigned or signed
@@ -681,6 +695,7 @@ func (opts *verifyOptions) Run() error {
 		verifier.WithCollectorInits(opts.Collectors),
 		verifier.WithPublisherInits(opts.Publishers),
 		verifier.WithKeys(opts.Keys...),
+		verifier.WithSignatureVerifier(opts.SignatureVerifier),
 	)
 	if err != nil {
 		return fmt.Errorf("creating verifier: %w", err)
