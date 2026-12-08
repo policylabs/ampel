@@ -255,13 +255,23 @@ func (di *defaultIplementation) GatherAttestations(
 	// agent (and its key set) is shared across the concurrently-evaluated
 	// policies and groups of a run, and AddKeys is not internally synchronized,
 	// so guard it with the per-run evidence lock (nil outside a fan-out).
-	if len(opts.Keys) > 0 {
+	// The signature verifier goes to the collector too, the same way: it
+	// verifies the sigstore bundles the collectors find next to artifacts.
+	if len(opts.Keys) > 0 || opts.SignatureVerifier != nil {
+		equip := func() {
+			if len(opts.Keys) > 0 {
+				agent.AddKeys(opts.Keys...)
+			}
+			if opts.SignatureVerifier != nil && agent.Options.Verifier != opts.SignatureVerifier {
+				agent.SetVerifier(opts.SignatureVerifier)
+			}
+		}
 		if mu := sharedEvidenceLock(ctx); mu != nil {
 			mu.Lock()
-			agent.AddKeys(opts.Keys...)
+			equip()
 			mu.Unlock()
 		} else {
-			agent.AddKeys(opts.Keys...)
+			equip()
 		}
 	}
 
@@ -642,7 +652,7 @@ func (di *defaultIplementation) CheckIdentities(ctx context.Context, opts *Verif
 	}
 	for i, e := range envelopes {
 		ptype := e.GetStatement().GetPredicateType()
-		if err := e.Verify(keys); err != nil {
+		if err := e.Verify(opts.verifyArgs(keys)...); err != nil {
 			logrus.Debugf("attestation %d (type %s): signature verification error, skipping: %v", i, ptype, err)
 			unverified++
 			continue
@@ -902,7 +912,7 @@ func (di *defaultIplementation) evaluateChain(
 			logrus.Debugf("WARN: Chained subject builder got more than one matching statement")
 		}
 
-		if err := lattestation[0].Verify(opts.Keys); err != nil {
+		if err := lattestation[0].Verify(opts.verifyArgs(opts.Keys)...); err != nil {
 			return nil, nil, true, PolicyError{
 				error:    fmt.Errorf("signature verifying failed in chained subject: %w", err),
 				Guidance: "the signature verification in the loaded attestations failed, try resigning it",

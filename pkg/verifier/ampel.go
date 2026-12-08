@@ -9,6 +9,7 @@ import (
 
 	"github.com/policylabs/attestation"
 	"github.com/policylabs/collector"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 
 	"github.com/policylabs/ampel/pkg/publisher"
@@ -70,6 +71,21 @@ var WithCollectors = func(repos []attestation.Repository) fnOpt {
 var WithKeys = func(keys ...key.PublicKeyProvider) fnOpt {
 	return func(a *Ampel) error {
 		a.Collector.AddKeys(keys...)
+		return nil
+	}
+}
+
+// WithSignatureVerifier hands the collectors a verifier for the
+// signatures they check themselves, the sigstore bundles found next to
+// artifacts, in place of the one shared by the process. It is the
+// verifier to set in VerificationOptions.SignatureVerifier as well, which
+// verifies the attestations: given here, the collectors have it before
+// anything is fetched. A nil verifier changes nothing.
+var WithSignatureVerifier = func(v *signer.Verifier) fnOpt {
+	return func(a *Ampel) error {
+		if v != nil {
+			a.Collector.SetVerifier(v)
+		}
 		return nil
 	}
 }

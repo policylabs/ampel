@@ -143,6 +143,42 @@ to a key or sigstore identity, or a mix of both. Identities pinned in a policy
 always win over `--signer`: a signed policy cannot be loosened from the command
 line, and an operator who needs more signers extends the policy instead.
 
+### Attestations Signed with an Organization's PKI
+
+A bundle can be signed with a key and a certificate that an organization's own
+PKI issued, with no sigstore involved. AMPEL verifies those when it is told
+which certificates to trust:
+
+```bash
+ampel verify sha256:1234... --policy policy.json --collector jsonl:attestations.jsonl \
+  --pki-trusted-certs corp-root.pem \
+  --signer "x509::sha256:<fingerprint of the root's key>::email:release@example.com"
+```
+
+`--pki-trusted-certs` takes PEM files of root certificates, or of intermediates
+to trust as they are, and can be repeated. Without it a PKI-signed attestation
+is unverified, as any other signature AMPEL has no material for.
+`--pki-require-timestamp` refuses signatures that carry no trusted timestamp;
+without it they verify for as long as the certificate is valid.
+
+The signer is the one the certificate names, under the trusted certificate the
+chain leads to: `x509::<fingerprint of that certificate's key>::<kind>:<name>`,
+where the kind is `email`, `dns`, `uri`, `ip` or `cn`. Pin it in the policy
+identities or with `--signer`. Trusting a PKI admits everyone it issued a
+certificate to, so pin the signer. Certificate revocation is not checked.
+
+The same trust covers the signature of an artifact: a sigstore bundle published
+next to it (`app.tar.gz.sigstore.json`), signed with a key and a certificate of
+the PKI. The collectors that read files (`fs`, `release`, `git` and others) turn
+it into a signature attestation about the artifact, signed by the identity the
+certificate names, which a policy checks as any other.
+
+`ampel compliance check` takes the same flags for the results it reads. Library
+callers set the `SignatureVerifier` verification option to a signer verifier
+built with the certificates to trust, and give it to the verifier too
+(`verifier.WithSignatureVerifier`) so that the collectors have it from the
+first fetch.
+
 ## Producing Result Attestations
 
 When AMPEL evaluates a policy, the results can themselves be captured as
