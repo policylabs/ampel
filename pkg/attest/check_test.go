@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	gointoto "github.com/in-toto/attestation/go/v1"
 	fwk "github.com/policylabs/compliance"
+	v0 "github.com/policylabs/compliance/api/v0"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,19 +25,19 @@ const (
 // checkReport builds the report of a check of three controls: one passed,
 // one in the status given and one the profile does not ask for.
 func checkReport(status, second string, complete bool) *fwk.Report {
-	evidence := func(digest string) []*fwk.Evidence {
-		return []*fwk.Evidence{{
+	assessments := func(digest string) []*fwk.Assessment {
+		return []*fwk.Assessment{{Assessment: &v0.Assessment{
 			Status: fwk.StatusPass,
-			Attestation: &fwk.Attestation{
-				URI:    "file:results.json",
+			Source: &v0.Attestation{Attestation: &gointoto.ResourceDescriptor{
+				Uri:    "file:results.json",
 				Digest: map[string]string{"sha256": digest},
-			},
-		}}
+			}},
+		}}}
 	}
 	return &fwk.Report{
 		Framework: &fwk.Framework{
 			ID: "test-framework",
-			Source: &fwk.Source{
+			Definition: &fwk.Definition{
 				URI:    "https://example.com/framework.yaml",
 				Digest: map[string]string{"sha256": "ffff"},
 			},
@@ -46,13 +48,13 @@ func checkReport(status, second string, complete bool) *fwk.Report {
 		Complete: complete,
 		Controls: []*fwk.ControlReport{
 			{
-				Control:  &fwk.Control{ID: "TEST-AC-01"},
-				Status:   fwk.StatusPass,
-				Evidence: evidence(inputDigestA),
-				Requirements: []*fwk.RequirementReport{
+				Control:     &fwk.Control{ID: "TEST-AC-01"},
+				Status:      fwk.StatusPass,
+				Assessments: assessments(inputDigestA),
+				Items: []*fwk.ItemReport{
 					// The same attestation twice is one input
-					{Requirement: &fwk.Requirement{ID: "TEST-AC-01.01"}, Status: fwk.StatusPass, Evidence: evidence(inputDigestA)},
-					{Requirement: &fwk.Requirement{ID: "TEST-AC-01.02"}, Status: fwk.StatusPass, Evidence: evidence(inputDigestB)},
+					{Item: &fwk.Item{ID: "TEST-AC-01.01"}, Status: fwk.StatusPass, Assessments: assessments(inputDigestA)},
+					{Item: &fwk.Item{ID: "TEST-AC-01.02"}, Status: fwk.StatusPass, Assessments: assessments(inputDigestB)},
 				},
 			},
 			{Control: &fwk.Control{ID: "TEST-AC-02"}, Status: second},
@@ -157,15 +159,15 @@ func TestAttestCheckSVR(t *testing.T) {
 func TestAttestCheckImports(t *testing.T) {
 	t.Parallel()
 	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
-	catalog := &fwk.Source{
+	catalog := &fwk.Definition{
 		URI:    "https://example.com/catalog.json",
 		Digest: map[string]string{"sha256": "cccc"},
 	}
-	report.Framework.Source.Imports = []*fwk.Source{
+	report.Framework.Definition.Imports = []*fwk.Definition{
 		{
 			URI:     "https://example.com/base.json",
 			Digest:  map[string]string{"sha256": "bbbb"},
-			Imports: []*fwk.Source{catalog, {Digest: map[string]string{"sha256": "dddd"}}},
+			Imports: []*fwk.Definition{catalog, {Digest: map[string]string{"sha256": "dddd"}}},
 		},
 		// Imported twice, listed once. One that says nothing is not.
 		catalog,
@@ -231,7 +233,7 @@ func TestAttestCheckRefused(t *testing.T) {
 func TestAttestCheckNoSource(t *testing.T) {
 	t.Parallel()
 	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
-	report.Framework.Source = nil
+	report.Framework.Definition = nil
 	for _, format := range []string{"vsa", "svr"} {
 		attestCheck(t, report, format)
 	}

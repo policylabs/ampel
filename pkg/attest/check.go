@@ -113,9 +113,9 @@ func checkVSA(report *fwk.Report) *v1.VerificationSummary {
 	}
 	// The policy of a VSA is a URI and a digest: it has nowhere to list
 	// what the definition imports.
-	if report.Framework != nil && report.Framework.Source != nil {
-		vsa.Policy.Uri = report.Framework.Source.URI
-		vsa.Policy.Digest = report.Framework.Source.Digest
+	if report.Framework != nil && report.Framework.Definition != nil {
+		vsa.Policy.Uri = report.Framework.Definition.URI
+		vsa.Policy.Digest = report.Framework.Definition.Digest
 	}
 	if hasSLSAControl(vsa.GetVerifiedLevels()) {
 		vsa.SlsaVersion = slsaVersion
@@ -159,14 +159,14 @@ const policyImportsAnnotation = "imports"
 // annotation with their digests: the digest of the profile does not tell
 // what the catalogs it names said when the check was done.
 func checkPolicy(report *fwk.Report) (*gointoto.ResourceDescriptor, error) {
-	if report.Framework == nil || report.Framework.Source == nil {
+	if report.Framework == nil || report.Framework.Definition == nil {
 		return nil, nil //nolint:nilnil // no policy is not an error
 	}
 	policy := &gointoto.ResourceDescriptor{
-		Uri:    report.Framework.Source.URI,
-		Digest: report.Framework.Source.Digest,
+		Uri:    report.Framework.Definition.URI,
+		Digest: report.Framework.Definition.Digest,
 	}
-	if imports := checkPolicyImports(report.Framework.Source); len(imports) > 0 {
+	if imports := checkPolicyImports(report.Framework.Definition); len(imports) > 0 {
 		annotations, err := structpb.NewStruct(map[string]any{policyImportsAnnotation: imports})
 		if err != nil {
 			return nil, fmt.Errorf("listing the imports of the framework: %w", err)
@@ -179,11 +179,11 @@ func checkPolicy(report *fwk.Report) (*gointoto.ResourceDescriptor, error) {
 // checkPolicyImports lists the documents the definition of a framework
 // imports, at any depth and each one once: the URI of each, when it was
 // fetched from one, and its digest.
-func checkPolicyImports(source *fwk.Source) []any {
+func checkPolicyImports(source *fwk.Definition) []any {
 	imports := []any{}
 	seen := []*gointoto.ResourceDescriptor{}
-	var walk func(s *fwk.Source)
-	walk = func(s *fwk.Source) {
+	var walk func(s *fwk.Definition)
+	walk = func(s *fwk.Definition) {
 		for _, imported := range s.Imports {
 			if imported == nil {
 				continue
@@ -269,17 +269,18 @@ func labelPart(id string) string {
 }
 
 // checkInputs returns the attestations a compliance check drew its
-// outcome from: those of the evidence it counted, each one once.
+// outcome from: those that state the assessments it counted, each one once.
 func checkInputs(report *fwk.Report) []attestation.Subject {
 	inputs := []attestation.Subject{}
-	add := func(evidence []*fwk.Evidence) {
-		for _, e := range evidence {
-			if e.Attestation == nil || len(e.Attestation.Digest) == 0 {
+	add := func(assessments []*fwk.Assessment) {
+		for _, e := range assessments {
+			source := e.GetSource().GetAttestation()
+			if len(source.GetDigest()) == 0 {
 				continue
 			}
 			input := &gointoto.ResourceDescriptor{
-				Uri:    e.Attestation.URI,
-				Digest: e.Attestation.Digest,
+				Uri:    source.GetUri(),
+				Digest: source.GetDigest(),
 			}
 			if !subjectInList(inputs, input) {
 				inputs = append(inputs, input)
@@ -287,9 +288,9 @@ func checkInputs(report *fwk.Report) []attestation.Subject {
 		}
 	}
 	for _, control := range report.Controls {
-		add(control.Evidence)
-		for _, req := range control.Requirements {
-			add(req.Evidence)
+		add(control.Assessments)
+		for _, req := range control.Items {
+			add(req.Assessments)
 		}
 	}
 	return inputs

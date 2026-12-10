@@ -56,7 +56,7 @@ func (d *Decorator) StatusToDot(status string) string {
 		return y("◐")
 	case fwk.StatusNotEvaluated:
 		return w1("○")
-	case fwk.StatusSkipped, fwk.StatusNotApplicable:
+	case fwk.StatusExcluded, fwk.StatusNotApplicable:
 		return w2("○")
 	default:
 		return "?"

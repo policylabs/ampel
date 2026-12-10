@@ -154,11 +154,11 @@ func TestComplianceRun(t *testing.T) {
 			output:   []string{"not every control"},
 		},
 		{
-			name:     "skip",
+			name:     "exclude",
 			controls: map[string]string{"01": papi.StatusPASS},
-			mutate:   func(o *complianceOptions) { o.Skip = []string{"TEST-AC-02"} },
+			mutate:   func(o *complianceOptions) { o.Exclude = []string{"TEST-AC-02"} },
 			status:   fwk.StatusPass,
-			output:   []string{"1 checked: 1 PASS, 1 SKIPPED"},
+			output:   []string{"1 checked: 1 PASS, 1 EXCLUDED"},
 		},
 		{
 			name:     "profile",

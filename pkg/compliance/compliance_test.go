@@ -208,9 +208,9 @@ func TestCheck(t *testing.T) {
 		{
 			name:   "skipped-control",
 			files:  func(t *testing.T) []string { return []string{attestTo(t, "ampel", all[0], all[1])} },
-			mutate: func(o *Options) { o.Skip = []string{"TEST-AC-02"} },
+			mutate: func(o *Options) { o.Exclude = []string{"TEST-AC-02"} },
 			status: fwk.StatusPass,
-			expect: map[string]string{"TEST-AC-01": fwk.StatusPass, "TEST-AC-02": fwk.StatusSkipped},
+			expect: map[string]string{"TEST-AC-01": fwk.StatusPass, "TEST-AC-02": fwk.StatusExcluded},
 		},
 		{
 			// The summaries name whole controls
@@ -358,8 +358,8 @@ func TestAdmission(t *testing.T) {
 	require.Error(t, err)
 }
 
-// What the evidence records of the signature is what was verified.
-func TestEvidenceSignature(t *testing.T) {
+// What an assessment records of the signature is what was verified.
+func TestAssessmentSignature(t *testing.T) {
 	t.Parallel()
 	path := attestTo(t, "ampel", policyResult("branches", papi.StatusPASS, "AC-02"))
 	status, err := newChecker(t).Check(t.Context(), &Options{
@@ -367,10 +367,10 @@ func TestEvidenceSignature(t *testing.T) {
 	}, frameworkPath, subject)
 	require.NoError(t, err)
 
-	evidence := status.Report.Controls[1].Evidence
-	require.Len(t, evidence, 1)
-	require.True(t, evidence[0].Attestation.Verified)
-	require.Equal(t, []string{signer.Principal()}, evidence[0].Attestation.Signers)
+	assessments := status.Report.Controls[1].Assessments
+	require.Len(t, assessments, 1)
+	require.True(t, assessments[0].Verified())
+	require.Equal(t, []string{signer.Principal()}, assessments[0].GetSource().GetSigners())
 }
 
 // Attestations of anything else are set aside, not an error.
@@ -395,7 +395,7 @@ func TestNotResults(t *testing.T) {
 	require.Equal(t, fwk.StatusPass, statuses(status.Report)["TEST-AC-02"])
 }
 
-// The evidence a check was made from comes with it, to make another
+// The assessments a check was made from come with it, to make another
 // report without reading the results again, and can be collected with no
 // framework at all.
 func TestCollect(t *testing.T) {
@@ -415,30 +415,30 @@ func TestCollect(t *testing.T) {
 		AdmitUnverified: true,
 	}
 
-	evidence, rejected, err := newChecker(t).Collect(t.Context(), opts, subject)
+	assessments, rejected, err := newChecker(t).Collect(t.Context(), opts, subject)
 	require.NoError(t, err)
-	require.Len(t, evidence, 2)
-	require.Equal(t, "mfa", evidence[0].Source)
-	require.Equal(t, "branches", evidence[1].Source)
+	require.Len(t, assessments, 2)
+	require.Equal(t, "mfa", assessments[0].GetPolicy().GetName())
+	require.Equal(t, "branches", assessments[1].GetPolicy().GetName())
 	require.Len(t, rejected, 1)
 	require.Equal(t, ReasonNotResults, rejected[0].Reason)
 
 	status, err := newChecker(t).Check(t.Context(), opts, frameworkPath, subject)
 	require.NoError(t, err)
-	require.Len(t, status.Evidence, 2)
+	require.Len(t, status.Assessments, 2)
 	require.Len(t, status.Rejected, 1)
 
-	// Another report from the same evidence is the same report
-	again, err := fwk.Check(status.Report.Framework, status.Evidence, &fwk.Options{Subject: status.Report.Subject})
+	// Another report from the same assessments is the same report
+	again, err := fwk.Check(status.Report.Framework, status.Assessments, &fwk.Options{Subject: status.Report.Subject})
 	require.NoError(t, err)
 	require.Equal(t, statuses(status.Report), statuses(again))
 	require.Equal(t, status.Report.Status, again.Status)
 
 	_, _, err = newChecker(t).Collect(t.Context(), opts, nil)
 	require.ErrorIs(t, err, ErrNoSubject)
-	evidence, rejected, err = newChecker(t).Collect(t.Context(), nil, subject)
+	assessments, rejected, err = newChecker(t).Collect(t.Context(), nil, subject)
 	require.NoError(t, err)
-	require.Empty(t, evidence)
+	require.Empty(t, assessments)
 	require.Empty(t, rejected)
 }
 
@@ -485,7 +485,7 @@ func TestFrameworkOptions(t *testing.T) {
 
 	report = check(func(o *Options) { o.FrameworkURI = uri })
 	require.Equal(t, fwk.StatusPass, statuses(report)["TEST-AC-02"])
-	require.Equal(t, uri, report.Framework.Source.URI)
+	require.Equal(t, uri, report.Framework.Definition.URI)
 
 	// Nor does an alias the caller declares: the file has no URI to tell
 	// it from the definition the results name, so the alias stands

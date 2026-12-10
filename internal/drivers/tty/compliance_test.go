@@ -7,14 +7,18 @@ import (
 	"bytes"
 	"testing"
 
+	gointoto "github.com/in-toto/attestation/go/v1"
 	fwk "github.com/policylabs/compliance"
+	v0 "github.com/policylabs/compliance/api/v0"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRenderCompliance(t *testing.T) {
 	t.Parallel()
-	evidence := func(source, status string) *fwk.Evidence {
-		return &fwk.Evidence{Source: source, Status: status}
+	assessment := func(policy, status string) *fwk.Assessment {
+		return &fwk.Assessment{Assessment: &v0.Assessment{
+			Policy: &gointoto.ResourceDescriptor{Name: policy}, Status: status,
+		}}
 	}
 	report := &fwk.Report{
 		Framework: &fwk.Framework{ID: "test", Title: "Test Framework\n", Version: "v1"},
@@ -25,36 +29,36 @@ func TestRenderCompliance(t *testing.T) {
 			{
 				Control: &fwk.Control{ID: "AC-01", Title: "Use MFA\n"},
 				Status:  fwk.StatusPass,
-				Requirements: []*fwk.RequirementReport{
+				Items: []*fwk.ItemReport{
 					{
-						Requirement: &fwk.Requirement{ID: "AC-01.01"},
+						Item:        &fwk.Item{ID: "AC-01.01"},
 						Status:      fwk.StatusPass,
-						Evidence:    []*fwk.Evidence{evidence("mfa-policy", fwk.StatusPass)},
+						Assessments: []*fwk.Assessment{assessment("mfa-policy", fwk.StatusPass)},
 					},
-					{Requirement: &fwk.Requirement{ID: "AC-01.02"}, Status: fwk.StatusNotApplicable},
+					{Item: &fwk.Item{ID: "AC-01.02"}, Status: fwk.StatusNotApplicable},
 				},
 			},
 			{
-				Control:  &fwk.Control{ID: "AC-02", Title: "Protect the main branch"},
-				Status:   fwk.StatusFail,
-				Evidence: []*fwk.Evidence{evidence("branch-policy", fwk.StatusFail)},
-				Requirements: []*fwk.RequirementReport{
-					{Requirement: &fwk.Requirement{ID: "AC-02.01"}, Status: fwk.StatusFail, Inherited: true},
+				Control:     &fwk.Control{ID: "AC-02", Title: "Protect the main branch"},
+				Status:      fwk.StatusFail,
+				Assessments: []*fwk.Assessment{assessment("branch-policy", fwk.StatusFail)},
+				Items: []*fwk.ItemReport{
+					{Item: &fwk.Item{ID: "AC-02.01"}, Status: fwk.StatusFail, Inherited: true},
 				},
 			},
 			{
 				Control: &fwk.Control{ID: "AC-03", Title: "Review changes"},
 				Status:  fwk.StatusPartial,
-				Requirements: []*fwk.RequirementReport{
+				Items: []*fwk.ItemReport{
 					{
-						Requirement: &fwk.Requirement{ID: "AC-03.01"},
-						Status:      fwk.StatusFail,
-						Evidence: []*fwk.Evidence{
-							evidence("review-a", fwk.StatusPass), evidence("review-b", fwk.StatusFail),
+						Item:   &fwk.Item{ID: "AC-03.01"},
+						Status: fwk.StatusFail,
+						Assessments: []*fwk.Assessment{
+							assessment("review-a", fwk.StatusPass), assessment("review-b", fwk.StatusFail),
 						},
 					},
-					{Requirement: &fwk.Requirement{ID: "AC-03.02"}, Status: fwk.StatusNotEvaluated},
-					{Requirement: &fwk.Requirement{ID: "AC-03.03"}, Status: fwk.StatusSkipped},
+					{Item: &fwk.Item{ID: "AC-03.02"}, Status: fwk.StatusNotEvaluated},
+					{Item: &fwk.Item{ID: "AC-03.03"}, Status: fwk.StatusExcluded},
 				},
 			},
 			{Control: &fwk.Control{ID: "AC-04", Title: "Retired"}, Status: fwk.StatusNotApplicable},

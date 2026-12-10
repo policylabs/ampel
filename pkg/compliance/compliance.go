@@ -19,13 +19,15 @@ import (
 	"errors"
 	"fmt"
 
+	gointoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
 	"github.com/policylabs/collector"
 	"github.com/policylabs/collector/envelope"
 	"github.com/policylabs/collector/filters"
 	fwk "github.com/policylabs/compliance"
-	eampel "github.com/policylabs/compliance/evidence/ampel"
-	"github.com/policylabs/compliance/evidence/summary"
+	v0 "github.com/policylabs/compliance/api/v0"
+	eampel "github.com/policylabs/compliance/assessment/ampel"
+	"github.com/policylabs/compliance/assessment/summary"
 	"github.com/policylabs/compliance/loader"
 	sgsigner "github.com/policylabs/signer"
 	sapi "github.com/policylabs/signer/api/v1"
@@ -57,9 +59,9 @@ type Options struct {
 	// failing the check.
 	AllowNotEvaluated bool
 
-	// Skip lists controls and requirements of the framework to leave
-	// out of the check.
-	Skip []string
+	// Exclude lists controls and items of the framework to leave out of
+	// the check.
+	Exclude []string
 
 	// ResultFiles are paths to results attestations to read. A
 	// directory is read one level deep.
@@ -110,7 +112,7 @@ const (
 // Rejected is an attestation that was handed to a check and not read.
 type Rejected struct {
 	// Attestation is what is known of the attestation.
-	Attestation *fwk.Attestation
+	Attestation *v0.Attestation
 
 	// Reason says why it was not read.
 	Reason string
@@ -122,12 +124,12 @@ type Status struct {
 	// framework, and of the framework as a whole.
 	Report *fwk.Report
 
-	// Evidence is what the results that were read say, all of it: also
+	// Assessments are what the results that were read say, all of it: also
 	// what is about another subject or another framework. It is what the
 	// report was made from, and another one can be made from it, of
 	// another profile of the framework for example, without reading the
 	// results again.
-	Evidence []*fwk.Evidence
+	Assessments []*fwk.Assessment
 
 	// Rejected are the attestations that were not read.
 	Rejected []*Rejected
@@ -222,13 +224,13 @@ func (c *Checker) CheckFramework(
 		return nil, ErrNoSubject
 	}
 
-	evidence, rejected, err := c.Collect(ctx, opts, subject)
+	assessments, rejected, err := c.Collect(ctx, opts, subject)
 	if err != nil {
 		return nil, err
 	}
-	status := &Status{Evidence: evidence, Rejected: rejected}
+	status := &Status{Assessments: assessments, Rejected: rejected}
 
-	status.Report, err = fwk.Check(framework, evidence, &fwk.Options{
+	status.Report, err = fwk.Check(framework, assessments, &fwk.Options{
 		Profile: opts.Profile,
 		Subject: &fwk.Subject{
 			Name:   subject.GetName(),
@@ -237,7 +239,7 @@ func (c *Checker) CheckFramework(
 		},
 		Aliases:           opts.FrameworkIDs,
 		AllowNotEvaluated: opts.AllowNotEvaluated,
-		Skip:              opts.Skip,
+		Exclude:           opts.Exclude,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("checking the framework: %w", err)
@@ -246,7 +248,7 @@ func (c *Checker) CheckFramework(
 }
 
 // Collect returns what the results of the evaluations run on a subject
-// say: the evidence a check of it is made from, against any framework.
+// say: the assessments a check of it is made from, against any framework.
 //
 // The results are read as CheckFramework says: from the attestations in
 // the options and from the collectors of the checker, each with its
@@ -254,7 +256,7 @@ func (c *Checker) CheckFramework(
 // returned with the reason.
 func (c *Checker) Collect(
 	ctx context.Context, opts *Options, subject attestation.Subject,
-) ([]*fwk.Evidence, []*Rejected, error) {
+) ([]*fwk.Assessment, []*Rejected, error) {
 	if opts == nil {
 		opts = &Options{}
 	}
@@ -283,9 +285,9 @@ func (c *Checker) Collect(
 	admitted = append(admitted, admittedFetched...)
 	rejected = append(rejected, rejectedFetched...)
 
-	evidence := []*fwk.Evidence{}
+	assessments := []*fwk.Assessment{}
 	for _, env := range admitted {
-		read, err := readEvidence(env)
+		read, err := readAssessments(env)
 		if err != nil {
 			if !errors.Is(err, eampel.ErrNotResults) {
 				return nil, nil, fmt.Errorf("reading results: %w", err)
@@ -293,13 +295,13 @@ func (c *Checker) Collect(
 			rejected = append(rejected, reject(env, ReasonNotResults))
 			continue
 		}
-		evidence = append(evidence, read...)
+		assessments = append(assessments, read...)
 	}
 
 	for _, r := range rejected {
 		logrus.Warnf("attestation %s not read: %s", describe(r.Attestation), r.Reason)
 	}
-	return evidence, rejected, nil
+	return assessments, rejected, nil
 }
 
 // gather returns the attestations a check was handed: those already
@@ -426,43 +428,42 @@ func signedByAny(v attestation.Verification, identities []*sapi.Identity) bool {
 	return false
 }
 
-// readEvidence reads the evidence in an attestation of results or of a
+// readAssessments reads the assessments in an attestation of results or of a
 // summary of them. Anything else is not results.
-func readEvidence(env attestation.Envelope) ([]*fwk.Evidence, error) {
+func readAssessments(env attestation.Envelope) ([]*fwk.Assessment, error) {
 	if summary.IsSummary(env.GetStatement()) {
-		evidence, err := summary.FromEnvelope(env)
+		assessments, err := summary.FromEnvelope(env)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", eampel.ErrNotResults, err)
 		}
-		return evidence, nil
+		return assessments, nil
 	}
 	return eampel.FromEnvelope(env)
 }
 
 // reject records an attestation that is not read.
 func reject(env attestation.Envelope, reason string) *Rejected {
-	att := &fwk.Attestation{
+	att := &v0.Attestation{
 		PredicateType: string(env.GetStatement().GetPredicateType()),
 	}
 	if predicate := env.GetStatement().GetPredicate(); predicate != nil {
 		if origin := predicate.GetOrigin(); origin != nil {
-			att.URI = origin.GetUri()
-			att.Digest = origin.GetDigest()
+			att.Attestation = &gointoto.ResourceDescriptor{
+				Uri:    origin.GetUri(),
+				Digest: origin.GetDigest(),
+			}
 		}
-	}
-	if v := env.GetVerification(); v != nil {
-		att.Verified = v.GetVerified()
 	}
 	return &Rejected{Attestation: att, Reason: reason}
 }
 
 // describe names an attestation in a message.
-func describe(att *fwk.Attestation) string {
+func describe(att *v0.Attestation) string {
 	switch {
-	case att.URI != "":
-		return att.URI
-	case att.PredicateType != "":
-		return "of type " + att.PredicateType
+	case att.GetAttestation().GetUri() != "":
+		return att.GetAttestation().GetUri()
+	case att.GetPredicateType() != "":
+		return "of type " + att.GetPredicateType()
 	default:
 		return "of an unknown type"
 	}
