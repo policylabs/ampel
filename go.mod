@@ -220,7 +220,7 @@ require (
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/policylabs/attestation v0.3.1
 	github.com/policylabs/collector v0.5.0
-	github.com/policylabs/policy v0.7.0
+	github.com/policylabs/policy v0.7.1-0.20261210224720-6d0657d1d8a6
 	github.com/policylabs/predicates v0.6.2
 	github.com/policylabs/signer v0.8.0
 	github.com/regclient/regclient v0.12.0 // indirect

@@ -1005,6 +1005,7 @@ func TestVerifySubjectErrOnMissingAttestations(t *testing.T) {
 			require.Equal(t, papi.StatusFAIL, result.EvalResults[0].GetStatus())
 			require.NotNil(t, result.EvalResults[0].GetError())
 			require.Equal(t, ErrMissingAttestations.Error(), result.EvalResults[0].GetError().GetMessage())
+			require.True(t, result.EvalResults[0].MissingAttestations(), "readers of the result can tell")
 		})
 	}
 }
