@@ -191,18 +191,42 @@ each status.
 
 ### Attesting the Check
 
-The check can itself be attested, as a VSA or an SVR:
+The check can itself be attested: in full, as a report, or as a summary, a
+VSA or an SVR.
 
-- `--format vsa` or `--format svr` prints the attestation in place of the
-  table.
+- `--format report`, `--format vsa` or `--format svr` prints the
+  attestation in place of the table.
 - `--attest-results` writes it to a file next to whatever is printed.
-  `--attest-format` picks `vsa`, the default, or `svr`, and
+  `--attest-format` picks `vsa`, the default, `svr` or `report`, and
   `--results-path` the file, `compliance.intoto.json` unless told
   otherwise.
 - `--sign` signs the attestation, with the same
   [signing options](06-eval-results.md#signing-the-results-attestations) as `ampel verify`.
 
-In the attestation:
+#### The Report
+
+The report is the whole of what the check found, in a predicate of type
+`https://policylabs.dev/compliance/report/v0`:
+
+- The **framework** checked, with the URI and digest of its definition and
+  of the documents it imports, and the profile.
+- The **status** of the check, whether it was complete, and the choices
+  it was done with: what was excluded, if controls with no results were
+  allowed, the identifiers the framework was accepted under.
+- Every **control** of the framework with its status, and each of its
+  requirements with theirs.
+- Under each, the **assessments** the status was drawn from: the policy
+  that was applied, the attestations it was applied to, the attestation
+  of results that says so and who signed it. A failure for lack of the
+  attestations a policy reads is marked `inconclusive`.
+
+The subject of the check is the subject of the statement, and AMPEL and
+its version are the checker. A report is written whatever the check
+found, also when it evaluated nothing.
+
+#### The Summaries
+
+In a VSA or an SVR:
 
 - The **policy** is the definition of the framework: its URI and digest.
   For an OSCAL profile, an SVR also lists the catalogs and the profiles
@@ -219,10 +243,12 @@ In the attestation:
 - The **verification result** of a VSA is `PASSED` for `PASS` and
   `SOFTFAIL`, and `FAILED` for `FAIL`.
 
-A check that evaluated nothing has no verdict, and is not attested.
+A check that evaluated nothing has no verdict, and is not attested as a
+summary.
 
-The attestation of a check is a summary like any other, so it can be the
-results of a later check of the same subject.
+The summary of a check is a summary like any other, so it can be the
+results of a later check of the same subject. A report is not read as
+results.
 
 ## Exit Codes
 
@@ -245,9 +271,9 @@ when nothing was evaluated or asked for, and on any error.
 | `--signer` | Signer identities to accept results from. |
 | `--exclude` | Controls or requirements to leave out of the check. |
 | `--allow-not-evaluated` | Do not fail on controls with no results. |
-| `-f`, `--format` | Output format: `tty`, `vsa` or `svr`. |
+| `-f`, `--format` | Output format: `tty`, `report`, `vsa` or `svr`. |
 | `--attest-results` | Write the attestation of the check to `--results-path`. |
-| `--attest-format` | Format of that attestation: `vsa` or `svr`. |
+| `--attest-format` | Format of that attestation: `vsa`, `svr` or `report`. |
 | `--results-path` | Path of the attestation of the check. |
 | `--sign` | Sign the attestation of the check. |
 | `--exit-code` | Exit non-zero when the framework is not met. On by default. |

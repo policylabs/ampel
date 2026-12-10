@@ -29,7 +29,7 @@ require (
 
 require (
 	github.com/carabiner-dev/model-signing v0.2.0
-	github.com/policylabs/compliance v0.1.2-0.20261210225856-82d764d64818
+	github.com/policylabs/compliance v0.1.2-0.20261210232453-989e833fc5d0
 )
 
 require (

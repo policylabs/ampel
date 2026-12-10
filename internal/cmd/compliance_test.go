@@ -318,6 +318,20 @@ func TestComplianceAttestationFormats(t *testing.T) {
 		require.ErrorIs(t, err, attest.ErrNothingChecked)
 	})
 
+	// The report tells of every control, and of a check with no verdict
+	t.Run("report", func(t *testing.T) {
+		t.Parallel()
+		predicate, err := run(t, "report", map[string]string{"01": papi.StatusPASS, "02": papi.StatusFAIL}, nil)
+		require.NoError(t, err)
+		require.Equal(t, "FAIL", predicate["status"])
+		require.Len(t, predicate["controls"], 2)
+
+		predicate, err = run(t, "report", map[string]string{},
+			func(o *complianceOptions) { o.AllowNotEvaluated = true })
+		require.NoError(t, err)
+		require.Equal(t, "NOT_EVALUATED", predicate["status"])
+	})
+
 	t.Run("unknown-format", func(t *testing.T) {
 		t.Parallel()
 		for _, format := range []string{"html", "nope", ""} {

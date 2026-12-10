@@ -18,34 +18,55 @@ import (
 	v1 "github.com/in-toto/attestation/go/predicates/vsa/v1"
 	gointoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/collector/predicate/generic"
+	"github.com/policylabs/collector/statement/intoto"
 	fwk "github.com/policylabs/compliance"
+	v0 "github.com/policylabs/compliance/api/v0"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"sigs.k8s.io/release-utils/version"
 )
 
-// The check of a subject against a compliance framework is attested as a
-// summary: a VSA or an SVR. Its policy is the definition of the framework,
-// its input attestations are the results the check read, and its levels
-// are the controls of the framework that passed. When the whole check
-// passed, with nothing left without evaluating, one more level names the
-// framework and the profile checked.
+// The check of a subject against a compliance framework is attested in
+// full, as a report, or as a summary: a VSA or an SVR.
+//
+// The report is the predicate the compliance library defines: every
+// control of the framework with its status and the assessments it was
+// drawn from, whatever the check found.
+//
+// Of a summary, the policy is the definition of the framework, the input
+// attestations are the results the check read, and the levels are the
+// controls of the framework that passed. When the whole check passed, with
+// nothing left without evaluating, one more level names the framework and
+// the profile checked.
 
-// ErrNothingChecked is returned when asked to attest a compliance check
-// that evaluated nothing: there is no PASSED or FAILED to report.
+// formatReport is the name of the format of the full report of a check.
+const formatReport = "report"
+
+// ErrNothingChecked is returned when asked to attest as a summary a
+// compliance check that evaluated nothing: there is no PASSED or FAILED to
+// report.
 var ErrNothingChecked = errors.New(
 	"a compliance check that evaluated nothing cannot be attested as a VSA or SVR",
 )
 
 // ErrCheckFormat is returned when asked to attest a compliance check in a
-// format that is not a summary.
-var ErrCheckFormat = errors.New("a compliance check is attested as a vsa or an svr")
+// format that is not one of CheckFormats.
+var ErrCheckFormat = errors.New("a compliance check is attested as a report, a vsa or an svr")
 
 // now is the clock of the attestations of a check, replaced in tests.
 var now = time.Now
 
+// checkerVersion returns the version of AMPEL a report says did the check,
+// replaced in tests.
+var checkerVersion = func() string {
+	return version.GetVersionInfo().GitVersion
+}
+
 // AttestCheckTo writes to w the attestation of a compliance check, in the
-// summary format chosen with WithFormat: "vsa" or "svr".
+// format chosen with WithFormat: "report", "vsa" or "svr".
 func (a *ResultsAttester) AttestCheckTo(w io.Writer, report *fwk.Report, opts ...FnOpt) error {
 	o := a.defaults
 	for _, fn := range opts {
@@ -57,17 +78,24 @@ func (a *ResultsAttester) AttestCheckTo(w io.Writer, report *fwk.Report, opts ..
 	if report.Subject == nil || len(report.Subject.Digest) == 0 {
 		return errors.New("the compliance report has no subject to attest")
 	}
+	subject := &gointoto.ResourceDescriptor{
+		Name:   report.Subject.Name,
+		Uri:    report.Subject.URI,
+		Digest: report.Subject.Digest,
+	}
+
+	// A report tells of a check whatever it found
+	if o.Format == formatReport {
+		return writeReportStatement(w, subject, checkReportPredicate(report), o)
+	}
+
+	// A summary has only a verdict to give
 	switch report.Status {
 	case fwk.StatusPass, fwk.StatusSoftFail, fwk.StatusFail:
 	default:
 		return fmt.Errorf("check status %s: %w", report.Status, ErrNothingChecked)
 	}
 
-	subject := &gointoto.ResourceDescriptor{
-		Name:   report.Subject.Name,
-		Uri:    report.Subject.URI,
-		Digest: report.Subject.Digest,
-	}
 	switch o.Format {
 	case formatVSA:
 		return writeVSAStatement(w, subject, checkVSA(report), o)
@@ -98,7 +126,35 @@ func (a *ResultsAttester) AttestCheckToFile(path string, report *fwk.Report, opt
 }
 
 // CheckFormats are the formats a compliance check can be attested in.
-var CheckFormats = []string{formatSVR, formatVSA}
+var CheckFormats = []string{formatReport, formatSVR, formatVSA}
+
+// checkReportPredicate builds the report of a compliance check as AMPEL
+// attests it.
+func checkReportPredicate(report *fwk.Report) *v0.Report {
+	return report.Predicate(&v0.Checker{Id: ampelVerifierID, Version: checkerVersion()}, now())
+}
+
+// writeReportStatement wraps the report of a check into an in-toto
+// statement and writes it, signed when the options have a signer.
+func writeReportStatement(w io.Writer, subject attestation.Subject, report *v0.Report, o Options) error {
+	data, err := protojson.Marshal(report)
+	if err != nil {
+		return fmt.Errorf("marshaling the report: %w", err)
+	}
+	statement := intoto.NewStatement(
+		intoto.WithPredicate(&generic.Predicate{
+			Type:   attestation.PredicateType(v0.PredicateType),
+			Parsed: report,
+			Data:   data,
+		}),
+		intoto.WithSubject(&gointoto.ResourceDescriptor{
+			Name:   subject.GetName(),
+			Uri:    subject.GetUri(),
+			Digest: subject.GetDigest(),
+		}),
+	)
+	return WriteStatement(w, statement, o)
+}
 
 // checkVSA builds the VSA of a compliance check.
 func checkVSA(report *fwk.Report) *v1.VerificationSummary {
