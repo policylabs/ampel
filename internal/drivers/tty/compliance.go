@@ -17,7 +17,7 @@ import (
 // counts are listed.
 var complianceStatuses = []string{
 	fwk.StatusPass, fwk.StatusSoftFail, fwk.StatusFail, fwk.StatusPartial,
-	fwk.StatusNotEvaluated, fwk.StatusSkipped, fwk.StatusNotApplicable,
+	fwk.StatusNotEvaluated, fwk.StatusExcluded, fwk.StatusNotApplicable,
 }
 
 // RenderCompliance writes the report of a compliance check as a table.
@@ -33,13 +33,13 @@ func (d *Driver) RenderCompliance(w io.Writer, report *fwk.Report) error {
 
 // complianceTable builds the view of a compliance check: a banner, the
 // framework, the subject and the outcome, and then a row for each control
-// the check asked for, followed by one for each of its requirements.
+// the check asked for, followed by one for each of its items.
 func (d *Driver) complianceTable(report *fwk.Report) *termtable.Table {
 	t := termtable.NewTable()
 
 	d.banner(t, "Compliance Check", 3)
 
-	// Identifiers stay on one line, with room for a requirement under
+	// Identifiers stay on one line, with room for an item under
 	// its control.
 	t.Column(0).Style("white-space: nowrap; min-width: 18; max-width: 24")
 	// The status slot fits the dot and the widest label, NOT_EVALUATED.
@@ -67,7 +67,7 @@ func (d *Driver) complianceTable(report *fwk.Report) *termtable.Table {
 			continue
 		}
 		details := strings.TrimSpace(control.Control.Title)
-		if sources := evidenceSources(control.Evidence); sources != "" {
+		if sources := assessmentPolicies(control.Assessments); sources != "" {
 			details = strings.TrimSpace(details + "\n" + w2(sources))
 		}
 		row := t.AddRow()
@@ -76,15 +76,15 @@ func (d *Driver) complianceTable(report *fwk.Report) *termtable.Table {
 			fmt.Sprintf("%s %s", d.Decorator.StatusToDot(control.Status), d.Decorator.Bold(control.Status))))
 		row.AddCell(termtable.WithContent(details))
 
-		for _, req := range control.Requirements {
+		for _, req := range control.Items {
 			if req.Status == fwk.StatusNotApplicable {
 				continue
 			}
 			row := t.AddRow()
-			row.AddCell(termtable.WithContent("  " + req.Requirement.ID))
+			row.AddCell(termtable.WithContent("  " + req.Item.ID))
 			row.AddCell(termtable.WithContent(
 				fmt.Sprintf("%s %s", d.Decorator.StatusToDot(req.Status), req.Status)))
-			row.AddCell(termtable.WithContent(w2(requirementDetails(req))))
+			row.AddCell(termtable.WithContent(w2(itemDetails(req))))
 		}
 	}
 	return t
@@ -102,39 +102,39 @@ func addComplianceRow(t *termtable.Table, label, value string) {
 	)
 }
 
-// requirementDetails tells where the status of a requirement comes from.
-func requirementDetails(req *fwk.RequirementReport) string {
+// itemDetails tells where the status of an item comes from.
+func itemDetails(req *fwk.ItemReport) string {
 	switch {
-	case req.Status == fwk.StatusSkipped:
+	case req.Status == fwk.StatusExcluded:
 		return "left out of the check"
 	case req.Inherited:
 		return "as the control"
-	case len(req.Evidence) == 0:
+	case len(req.Assessments) == 0:
 		return "no results"
 	default:
-		return evidenceSources(req.Evidence)
+		return assessmentPolicies(req.Assessments)
 	}
 }
 
-// evidenceSources lists what was evaluated to produce a list of evidence:
-// the ids of the policies, with the status each ended in when they do not
-// agree.
-func evidenceSources(evidence []*fwk.Evidence) string {
+// assessmentPolicies lists what was evaluated to produce a list of
+// assessments: the ids of the policies, with the status each ended in when
+// they do not agree.
+func assessmentPolicies(assessments []*fwk.Assessment) string {
 	mixed := false
-	for _, e := range evidence {
-		if e.Status != evidence[0].Status {
+	for _, e := range assessments {
+		if e.GetStatus() != assessments[0].GetStatus() {
 			mixed = true
 			break
 		}
 	}
-	sources := make([]string, 0, len(evidence))
-	for _, e := range evidence {
-		source := e.Source
+	sources := make([]string, 0, len(assessments))
+	for _, e := range assessments {
+		source := e.GetPolicy().GetName()
 		if source == "" {
 			source = "(unnamed)"
 		}
 		if mixed {
-			source += " " + e.Status
+			source += " " + e.GetStatus()
 		}
 		if !slices.Contains(sources, source) {
 			sources = append(sources, source)
@@ -191,7 +191,7 @@ func complianceCounts(report *fwk.Report) string {
 	checked := 0
 	for _, control := range report.Controls {
 		counts[control.Status]++
-		if control.Status != fwk.StatusNotApplicable && control.Status != fwk.StatusSkipped {
+		if control.Status != fwk.StatusNotApplicable && control.Status != fwk.StatusExcluded {
 			checked++
 		}
 	}

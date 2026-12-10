@@ -142,13 +142,13 @@ the results bound to it:
 | `FAIL` | A requirement failed, or one that was asked for has no results. |
 | `PARTIAL` | Some requirements of a control passed and nothing says the others were evaluated. |
 | `NOT_EVALUATED` | Nothing says it was evaluated. |
-| `SKIPPED` | It was left out of the check with `--skip`. |
+| `EXCLUDED` | It was left out of the check with `--exclude`. |
 | `NOT_APPLICABLE` | The profile does not ask for it. |
 
 Two flags change what is asked for:
 
-- `--skip` leaves controls or requirements out of the check. They are
-  reported as skipped and do not count.
+- `--exclude` leaves controls or requirements out of the check. They are
+  reported as excluded and do not count.
 - `--allow-not-evaluated` keeps controls with no results from failing the
   check. The check then passes when nothing that was evaluated failed, but
   it is marked as incomplete. When nothing at all was evaluated the status
@@ -243,7 +243,7 @@ when nothing was evaluated or asked for, and on any error.
 | `-c`, `--collector` | Collectors to fetch the results of the subject from. Signed results only. |
 | `-k`, `--key` | Public keys to verify signatures with. |
 | `--signer` | Signer identities to accept results from. |
-| `--skip` | Controls or requirements to leave out of the check. |
+| `--exclude` | Controls or requirements to leave out of the check. |
 | `--allow-not-evaluated` | Do not fail on controls with no results. |
 | `-f`, `--format` | Output format: `tty`, `vsa` or `svr`. |
 | `--attest-results` | Write the attestation of the check to `--results-path`. |

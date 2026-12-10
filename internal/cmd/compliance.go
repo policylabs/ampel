@@ -133,7 +133,7 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 		&o.IdentityStrings, "signer", []string{}, "define signer identities to accept results from",
 	)
 	cmd.Flags().StringSliceVar(
-		&o.Skip, "skip", []string{}, "controls or requirements to leave out of the check",
+		&o.Exclude, "exclude", []string{}, "controls or items to leave out of the check",
 	)
 	cmd.Flags().BoolVar(
 		&o.AllowNotEvaluated, "allow-not-evaluated", false, "don't fail on controls with no results",
@@ -163,7 +163,7 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	)
 	o.SignerSet.AddFlags(cmd)
 
-	groupFlags(cmd, grpCheck, "skip", "allow-not-evaluated", "exit-code")
+	groupFlags(cmd, grpCheck, "exclude", "allow-not-evaluated", "exit-code")
 	groupFlags(cmd, grpResults, "format", "attest-results", "attest-format", "results-path")
 	groupFlags(cmd, grpSigning, "sign")
 	groupFlagsByPrefix(cmd, grpSigning, "signing-", "sigstore-", "spiffe-")
@@ -260,7 +260,7 @@ was evaluated on the subject and how it ended:
 The subject meets the framework when every control it defines passes. A
 control with no results fails the check, unless --allow-not-evaluated is
 set. Use --profile to check one profile or level of the framework, and
---skip to leave controls out.
+--exclude to leave controls out.
 
 Results name the controls as the authors of the policies wrote them. When
 they do not declare the definition of their framework, tell the check the
