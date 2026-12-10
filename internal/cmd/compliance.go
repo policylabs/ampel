@@ -142,7 +142,7 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 		&o.SetExitCode, "exit-code", true, "exit non-zero when the framework is not met",
 	)
 	cmd.Flags().StringVarP(
-		&o.Format, "format", "f", formatTTY, fmt.Sprintf("output format %v", render.ComplianceFormats()),
+		&o.Format, "format", "f", formatTTY, fmt.Sprintf("output format %v", complianceFormats()),
 	)
 
 	groupFlags(cmd, grpSubject, "subject")
@@ -179,8 +179,10 @@ func (o *complianceOptions) Validate() error {
 	if o.Subject == "" {
 		errs = append(errs, errors.New("no subject specified, use --subject"))
 	}
-	if _, err := render.GetComplianceDriver(o.Format); err != nil {
-		errs = append(errs, fmt.Errorf("%w, use one of %v", err, render.ComplianceFormats()))
+	if !o.stdoutIsAttestation() {
+		if _, err := render.GetComplianceDriver(o.Format); err != nil {
+			errs = append(errs, fmt.Errorf("%w, use one of %v", err, complianceFormats()))
+		}
 	}
 	if o.AttestCheck {
 		if !slices.Contains(attest.CheckFormats, o.AttestFormat) {
@@ -273,10 +275,12 @@ Results can also be fetched by the subject from attestation collectors,
 with -c|--collector. Fetched results are only read when their signature
 verifies: give the keys to verify them with in --key.
 
-The check is written as a table. With --format vsa or --format svr it is
-written as an attestation instead: a summary whose policy is the framework,
-listing the controls that passed and, when the whole check passed, a level
-for the framework itself.
+The check is written as a table. With --format report it is written as an
+attestation instead: the full report, with every control, its status and
+the results it was drawn from. With --format vsa or --format svr it is
+attested as a summary whose policy is the framework, listing the controls
+that passed and, when the whole check passed, a level for the framework
+itself.
 
 To keep the table and also write the attestation to a file, use
 --attest-results, with --attest-format and --results-path. Add --sign to
@@ -353,6 +357,14 @@ func (o *complianceOptions) exitNonZero(status string) bool {
 		return false
 	}
 	return status != fwk.StatusPass && status != fwk.StatusSoftFail
+}
+
+// complianceFormats returns the formats a check can be written in: the
+// renderings of it and the attestations of it.
+func complianceFormats() []string {
+	formats := slices.Concat(render.ComplianceFormats(), attest.CheckFormats)
+	slices.Sort(formats)
+	return slices.Compact(formats)
 }
 
 // stdoutIsAttestation reports if the output format is an attestation of

@@ -474,8 +474,8 @@ github.com/policylabs/attestation v0.3.1 h1:dxHWrTpRNGIWeH3zTeDlAAHJet82U6AwBw2Z
 github.com/policylabs/attestation v0.3.1/go.mod h1:z5gJ2M2aAkByYxMLqoOIY31KvAOIX+Ys4ZW2HavM3/o=
 github.com/policylabs/collector v0.5.0 h1:cYejhfroFK6Qi4n0z9g2Muk87va1pdqhDbxiAKgd57Y=
 github.com/policylabs/collector v0.5.0/go.mod h1:APMKctXVx82E/tJo8UReNiH4gGc9m8hZyFxyDUy33O4=
-github.com/policylabs/compliance v0.1.2-0.20261210225856-82d764d64818 h1:ap7ghtMw44J/GGb3gdRcY0a0RT5Fp1vbg5JALTdMnrw=
-github.com/policylabs/compliance v0.1.2-0.20261210225856-82d764d64818/go.mod h1:drTljiNa1Wib7kWYXDeWjfBSqFL0bifuWcDoHR4j2Zw=
+github.com/policylabs/compliance v0.1.2-0.20261210232453-989e833fc5d0 h1:NNlahLiPzVAK3yEkP3Sg4MiPBMbnO7oMr/IaQl1W8Rs=
+github.com/policylabs/compliance v0.1.2-0.20261210232453-989e833fc5d0/go.mod h1:drTljiNa1Wib7kWYXDeWjfBSqFL0bifuWcDoHR4j2Zw=
 github.com/policylabs/policy v0.7.1-0.20261210224720-6d0657d1d8a6 h1:aUoS7s3Pf8sGM/JsDw9F+JXPsc0lrjaaCaE7Efqwx98=
 github.com/policylabs/policy v0.7.1-0.20261210224720-6d0657d1d8a6/go.mod h1:rQza3UPG+fNCDv9yyOSOASpL4Dumk4nFXGF4a4HeXEQ=
 github.com/policylabs/predicates v0.6.2 h1:UVBszg3Be/ogkgkGGHCTigng18sgUSZvixKtyVuQUtM=

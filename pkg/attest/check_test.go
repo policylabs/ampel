@@ -14,6 +14,7 @@ import (
 	fwk "github.com/policylabs/compliance"
 	v0 "github.com/policylabs/compliance/api/v0"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 const (
@@ -203,6 +204,58 @@ func TestAttestCheckImports(t *testing.T) {
 	}, predicate["policy"])
 }
 
+// The report of a check is attested in full: the predicate of the
+// compliance library, with AMPEL as the checker.
+func TestAttestCheckReport(t *testing.T) {
+	t.Parallel()
+	report := checkReport(fwk.StatusFail, fwk.StatusFail, false)
+	statement := attestCheck(t, report, "report")
+	require.Equal(t, "https://policylabs.dev/compliance/report/v0", statement["predicateType"])
+	require.Equal(t, v0.PredicateType, statement["predicateType"])
+
+	// The subject is that of the statement
+	subjects, ok := statement["subject"].([]any)
+	require.True(t, ok)
+	require.Len(t, subjects, 1)
+	require.Equal(t, map[string]any{
+		"name": "app.tar", "uri": "pkg:generic/app", "digest": map[string]any{"sha256": checkDigest},
+	}, subjects[0])
+
+	data, err := json.Marshal(statement["predicate"])
+	require.NoError(t, err)
+	predicate := &v0.Report{}
+	require.NoError(t, protojson.Unmarshal(data, predicate))
+
+	require.Equal(t, ampelVerifierID, predicate.GetChecker().GetId())
+	require.Equal(t, checkerVersion(), predicate.GetChecker().GetVersion())
+	require.NotNil(t, predicate.GetTimeChecked())
+	require.Equal(t, fwk.StatusFail, predicate.GetStatus())
+	require.False(t, predicate.GetComplete())
+	require.Equal(t, "basic", predicate.GetProfile())
+	require.Equal(t, "test-framework", predicate.GetFramework().GetId())
+	require.Equal(t, "https://example.com/framework.yaml", predicate.GetFramework().GetDefinition().GetUri())
+
+	// Every control is in it, also what failed and what was not asked for
+	require.Len(t, predicate.GetControls(), 3)
+	require.Equal(t, fwk.StatusPass, predicate.GetControls()[0].GetStatus())
+	require.Len(t, predicate.GetControls()[0].GetAssessments(), 1)
+	require.Len(t, predicate.GetControls()[0].GetItems(), 2)
+	require.Equal(t,
+		map[string]string{"sha256": inputDigestB},
+		predicate.GetControls()[0].GetItems()[1].GetAssessments()[0].GetSource().GetAttestation().GetDigest(),
+	)
+	require.Equal(t, fwk.StatusFail, predicate.GetControls()[1].GetStatus())
+	require.Equal(t, fwk.StatusNotApplicable, predicate.GetControls()[2].GetStatus())
+
+	// A check that evaluated nothing has no verdict, and still a report
+	for _, status := range []string{fwk.StatusNotEvaluated, fwk.StatusNotApplicable} {
+		statement := attestCheck(t, checkReport(status, status, false), "report")
+		predicate, ok := statement["predicate"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, status, predicate["status"])
+	}
+}
+
 func TestAttestCheckRefused(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
@@ -214,7 +267,7 @@ func TestAttestCheckRefused(t *testing.T) {
 		require.ErrorIs(t, err, ErrNothingChecked, status)
 	}
 
-	// Only the summaries
+	// Only the report and the summaries
 	for _, format := range []string{"ampel", "", "html"} {
 		err := attester.AttestCheckTo(&buf, checkReport(fwk.StatusPass, fwk.StatusPass, true), WithFormat(format))
 		require.ErrorIs(t, err, ErrCheckFormat, format)
@@ -225,6 +278,7 @@ func TestAttestCheckRefused(t *testing.T) {
 	report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
 	report.Subject = nil
 	require.Error(t, attester.AttestCheckTo(&buf, report, WithFormat("vsa")))
+	require.Error(t, attester.AttestCheckTo(&buf, report, WithFormat("report")))
 	require.Empty(t, buf.String())
 }
 
