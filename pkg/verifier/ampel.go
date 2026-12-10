@@ -9,6 +9,7 @@ import (
 
 	"github.com/policylabs/attestation"
 	"github.com/policylabs/collector"
+	papi "github.com/policylabs/policy/api/v1"
 	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 
@@ -16,7 +17,10 @@ import (
 	publisherdrivers "github.com/policylabs/ampel/pkg/publisher/drivers"
 )
 
-var ErrMissingAttestations = errors.New("required attestations missing to verify subject")
+// ErrMissingAttestations is the error of a tenet that was not evaluated
+// because none of the attestations it reads were found. Its message is the
+// one the policy module names, which is what readers of the results match.
+var ErrMissingAttestations = errors.New(papi.MessageMissingAttestations)
 
 // ErrUnverifiedAttestations is returned (wrapped) when evidence was supplied
 // but none of it could be admitted because no signature verified: the
