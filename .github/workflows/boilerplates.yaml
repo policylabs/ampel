@@ -48,7 +48,7 @@ jobs:
 
       - id: boilerplate-check-1
         continue-on-error: true
-        uses: chainguard-dev/actions/boilerplate@c66754a60e304cf975e46082140547262fbe76f4 # v1.8.4
+        uses: chainguard-dev/actions/boilerplate@66cc166db82dbe7322a81f751e1208ec9ce7d96b # v1.8.5
         with:
           boilerplate-directory: "./hack/boilerplates"
           extension: ${{ matrix.extension }}
@@ -56,7 +56,7 @@ jobs:
 
       - id: boilerplate-check-2
         if: steps.boilerplate-check-1.outcome == 'failure'
-        uses: chainguard-dev/actions/boilerplate@c66754a60e304cf975e46082140547262fbe76f4 # v1.8.4
+        uses: chainguard-dev/actions/boilerplate@66cc166db82dbe7322a81f751e1208ec9ce7d96b # v1.8.5
         with:
           boilerplate-directory: "./hack/boilerplates"
           extension: ${{ matrix.extension }}
