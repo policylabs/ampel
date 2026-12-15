@@ -525,10 +525,10 @@ github.com/policylabs/predicates v0.6.2 h1:UVBszg3Be/ogkgkGGHCTigng18sgUSZvixKty
 github.com/policylabs/predicates v0.6.2/go.mod h1:8K8MGQchJXVlVkJxp6p5dwCKkIJDNoXriag835kIjZs=
 github.com/policylabs/signer v0.8.0 h1:UMcteU5AS9qNV393vXPm1B0TEIUzCOVFlBnLST6HWmE=
 github.com/policylabs/signer v0.8.0/go.mod h1:/MkDNMxVrb815lp2yYfAU6IQLB2kbCcQvs7zEBrZC/c=
-github.com/protobom/cel v0.1.7-0.20261215042227-4462fb1c6713 h1:JvFDqDTM/KGxEBACpO7RYPxIxOjZ99Ajjuzi5wkT2n8=
-github.com/protobom/cel v0.1.7-0.20261215042227-4462fb1c6713/go.mod h1:8K6Z7Rriwu/h5qWmKWw8ONM3ttDZLUZu/H8behYsu2Q=
-github.com/protobom/protobom v0.7.0 h1:xz5DQApHoOGKLYYXcwfXYB7RoZgZl1/H2674AoqJ0x8=
-github.com/protobom/protobom v0.7.0/go.mod h1:Lzl3cG2qhCEzK6N6x2LyYWyYdHJTBRU1zl6UqTBuDSI=
+github.com/protobom/cel v0.1.7-0.20261215064929-8cdafd79c061 h1:Ah0c/CJHbM9sR2JJ+D//Hhtex9UIbz5/XROtZSLHMT0=
+github.com/protobom/cel v0.1.7-0.20261215064929-8cdafd79c061/go.mod h1:5HQcDUa7FTLo5LmtVQNUjVgM6UolJIdudStOSWrt6JQ=
+github.com/protobom/protobom v0.7.1-0.20261215064510-f36ceeedf5bd h1:viaWjc28kF4cxtIufMLnP5uidBt/msECSlWvGd1VOuA=
+github.com/protobom/protobom v0.7.1-0.20261215064510-f36ceeedf5bd/go.mod h1:Lzl3cG2qhCEzK6N6x2LyYWyYdHJTBRU1zl6UqTBuDSI=
 github.com/regclient/regclient v0.12.0 h1:gVbzWIs23D1n27sCAdPeYshoW85QgUySgkS+IiKQqzI=
 github.com/regclient/regclient v0.12.0/go.mod h1:5ZetayLi8BAU4PIKgk+uS1y1kJU2NHZnuCQFdAjV8U8=
 github.com/rivo/uniseg v0.1.0/go.mod h1:J6wj4VEh+S6ZtnVlnTBMWIodfgj8LQOQFoIToxlJtxc=

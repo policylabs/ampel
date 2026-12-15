@@ -16,8 +16,8 @@ require (
 	github.com/openvex/go-vex v0.2.10
 	github.com/package-url/packageurl-go v0.1.7
 	github.com/pandatix/go-cvss v0.6.4
-	github.com/protobom/cel v0.1.7-0.20261215042227-4462fb1c6713
-	github.com/protobom/protobom v0.7.0
+	github.com/protobom/cel v0.1.7-0.20261215064929-8cdafd79c061
+	github.com/protobom/protobom v0.7.1-0.20261215064510-f36ceeedf5bd
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
