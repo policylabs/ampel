@@ -1,5 +1,5 @@
-buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 h1:NbnlmV26O7oZ1iM5tsCI+GEx+3ZSdrhvnKQ/eWSrLiY=
-buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2/go.mod h1:TCt1lluMFnctISJXvkIQ4x3ABrPuUKCWKyjKdkJNBpw=
+buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 h1:9T4vYNf3ELQigBJinwuONI93AksdDBEA2PxnsjbDCOU=
+buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2/go.mod h1:TCt1lluMFnctISJXvkIQ4x3ABrPuUKCWKyjKdkJNBpw=
 buf.build/go/protovalidate v1.4.1 h1:G/AHf1EKrY9E0gXXxkPavEppwZe/7oAVq4rBbSWu0hQ=
 buf.build/go/protovalidate v1.4.1/go.mod h1:rwfPjgeCqK+DsDsBtLUNT1l5uoXl/0KFA632z3wlyCQ=
 cel.dev/cel-go v0.33.4 h1:9hd5BRPQZwj81qOddEXh0WhE1N3shkG3ad89pSqk+iU=
@@ -130,8 +130,8 @@ github.com/carabiner-dev/spdx3 v0.1.0 h1:Q6nMLXV0BhtqDQuwRDOaJDZR670TK4jdOvZqvTW
 github.com/carabiner-dev/spdx3 v0.1.0/go.mod h1:d/t010TrZvYZBeYGpvHeId6QpRvGLlqK7cy0E81npPA=
 github.com/carabiner-dev/stash v0.0.0-20261202063920-118130c98527 h1:gILcdBsPIw+jPRfKCNaSJUynQuk0qK9UVEdsh5cBCj0=
 github.com/carabiner-dev/stash v0.0.0-20261202063920-118130c98527/go.mod h1:XJ4P0uXI8zTi/1BWyi0IYkG/h83BRF17Wg8lMrluu60=
-github.com/carabiner-dev/termtable v1.1.2 h1:hNYZX0Rbl4avVvIP6olpRficQEpaG1qYIPCqyJbxFG4=
-github.com/carabiner-dev/termtable v1.1.2/go.mod h1:JOMxbscZ+6CA8pGTc7ndm1FB/eApS/I8R3jFJJrv68U=
+github.com/carabiner-dev/termtable v1.1.3 h1:cZPoSLFX7MC3xSXhY7nFEBzKNuGmG+Hq3q8jZGXrnzg=
+github.com/carabiner-dev/termtable v1.1.3/go.mod h1:JOMxbscZ+6CA8pGTc7ndm1FB/eApS/I8R3jFJJrv68U=
 github.com/carabiner-dev/vcslocator v0.5.2 h1:M2c7gPVeXceQAY1AyfcaQjASiqaJgEW48OK5fFfCb1Q=
 github.com/carabiner-dev/vcslocator v0.5.2/go.mod h1:knkcr90GaXdGkfUJtNEvBiPpRG1RIK/vzCBQ6lnG2dE=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
@@ -470,14 +470,14 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 h1:Jamvg5psRIccs7FGNTlIRMkT8wgtp5eCXdBlqhYGL6U=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/policylabs/attestation v0.3.1 h1:dxHWrTpRNGIWeH3zTeDlAAHJet82U6AwBw2ZHlBU498=
-github.com/policylabs/attestation v0.3.1/go.mod h1:z5gJ2M2aAkByYxMLqoOIY31KvAOIX+Ys4ZW2HavM3/o=
+github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af h1:tgr2XQF7PZo/mPsQVQ2M/SKEb2zCh5B+OZmOtLh4YVI=
+github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af/go.mod h1:z5gJ2M2aAkByYxMLqoOIY31KvAOIX+Ys4ZW2HavM3/o=
 github.com/policylabs/collector v0.5.0 h1:cYejhfroFK6Qi4n0z9g2Muk87va1pdqhDbxiAKgd57Y=
 github.com/policylabs/collector v0.5.0/go.mod h1:APMKctXVx82E/tJo8UReNiH4gGc9m8hZyFxyDUy33O4=
 github.com/policylabs/compliance v0.1.2-0.20261210232453-989e833fc5d0 h1:NNlahLiPzVAK3yEkP3Sg4MiPBMbnO7oMr/IaQl1W8Rs=
 github.com/policylabs/compliance v0.1.2-0.20261210232453-989e833fc5d0/go.mod h1:drTljiNa1Wib7kWYXDeWjfBSqFL0bifuWcDoHR4j2Zw=
-github.com/policylabs/policy v0.7.1-0.20261210224720-6d0657d1d8a6 h1:aUoS7s3Pf8sGM/JsDw9F+JXPsc0lrjaaCaE7Efqwx98=
-github.com/policylabs/policy v0.7.1-0.20261210224720-6d0657d1d8a6/go.mod h1:rQza3UPG+fNCDv9yyOSOASpL4Dumk4nFXGF4a4HeXEQ=
+github.com/policylabs/policy v0.7.1-0.20261215011909-8fbbd1493b43 h1:5+lqbWXUTmFHU7mFXa+Q8e7NKGp1ppSnT24eySn6C+Q=
+github.com/policylabs/policy v0.7.1-0.20261215011909-8fbbd1493b43/go.mod h1:4/WhRISztlZ/T6bLgStS0boUDI1drOZViqas+9xke1o=
 github.com/policylabs/predicates v0.6.2 h1:UVBszg3Be/ogkgkGGHCTigng18sgUSZvixKtyVuQUtM=
 github.com/policylabs/predicates v0.6.2/go.mod h1:8K8MGQchJXVlVkJxp6p5dwCKkIJDNoXriag835kIjZs=
 github.com/policylabs/signer v0.8.0 h1:UMcteU5AS9qNV393vXPm1B0TEIUzCOVFlBnLST6HWmE=
