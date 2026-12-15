@@ -211,22 +211,61 @@ func predicateVariables(predicates []attestation.Predicate, types []string) ([]a
 			logrus.Debugf("skipping predicate of type %q (not in tenet predicate types)", p.GetType())
 			continue
 		}
-		d := map[string]any{}
-		if err := json.Unmarshal(p.GetData(), &d); err != nil {
-			return nil, nil, fmt.Errorf("unmarshalling predicate data: %w", err)
-		}
-		predMap := map[string]any{
-			keyPredicateType: string(p.GetType()),
-			keyData:          d,
-		}
-		val, err := structpb.NewValue(predMap)
+		val, err := PredicateValue(p)
 		if err != nil {
-			return nil, nil, fmt.Errorf("serializing predicate: %w", err)
+			return nil, nil, err
 		}
-		preds = append(preds, NewPredicateVal(val, p))
+		preds = append(preds, val)
 		fpreds = append(fpreds, p)
 	}
 	return preds, fpreds, nil
+}
+
+// PredicateValue returns a predicate as the runtime sees it: the value a
+// tenet reads as `predicate`, with its `predicate_type`, its `data` and its
+// `verification`. It is exported for the code that evaluates expressions
+// over predicates outside a tenet (a transformer), so that an expression
+// reads a predicate the same way wherever it runs.
+func PredicateValue(p attestation.Predicate) (*PredicateVal, error) {
+	d := map[string]any{}
+	if err := json.Unmarshal(p.GetData(), &d); err != nil {
+		return nil, fmt.Errorf("unmarshalling predicate data: %w", err)
+	}
+	val, err := structpb.NewValue(map[string]any{
+		keyPredicateType: string(p.GetType()),
+		keyData:          d,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("serializing predicate: %w", err)
+	}
+	return NewPredicateVal(val, p), nil
+}
+
+// NewPredicateEnvironment returns a CEL environment for expressions over one
+// predicate, outside a tenet: `predicate` and `subject` as a tenet sees
+// them, the standard extensions and the verification functions. It has no
+// plugins, no context and no outputs.
+func NewPredicateEnvironment() (*cel.Env, error) {
+	env, err := cel.NewEnv(append([]cel.EnvOption{
+		cel.Variable(VarNamePredicate, cel.AnyType),
+		cel.Variable(VarNameSubject, cel.AnyType),
+		cel.OptionalTypes(),
+		ext.Bindings(),
+		ext.Strings(),
+		ext.Encoders(),
+		ext.Lists(),
+		ext.TwoVarComprehensions(),
+	}, verificationCompileOptions()...)...)
+	if err != nil {
+		return nil, fmt.Errorf("creating CEL environment: %w", err)
+	}
+	return env, nil
+}
+
+// SubjectValue returns a subject as the runtime sees it: the value a tenet
+// reads as `subject`.
+func SubjectValue(subject attestation.Subject) (*structpb.Struct, error) {
+	return extractSubjectData(subject)
 }
 
 func extractSubjectData(subject attestation.Subject) (*structpb.Struct, error) {

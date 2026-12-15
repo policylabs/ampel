@@ -13,6 +13,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"google.golang.org/protobuf/types/known/structpb"
 
+	"github.com/policylabs/ampel/pkg/transformer/latest"
 	"github.com/policylabs/ampel/pkg/transformer/protobom"
 	"github.com/policylabs/ampel/pkg/transformer/vex"
 	"github.com/policylabs/ampel/pkg/transformer/vulnreport"
@@ -23,6 +24,7 @@ var (
 	_ Transformer = (*protobom.Transformer)(nil)
 	_ Transformer = (*vulnreport.Transformer)(nil)
 	_ Transformer = (*vex.Transformer)(nil)
+	_ Transformer = (*latest.Transformer)(nil)
 )
 
 // Factory returns a list of transformers from
@@ -46,6 +48,8 @@ func (tf *Factory) Get(c Class, config *structpb.Struct) (Transformer, error) {
 		t = vulnreport.New()
 	case vex.ClassName:
 		t = vex.New()
+	case latest.ClassName:
+		t = latest.New()
 	default:
 		return nil, fmt.Errorf("unknown transformer %q", s)
 	}
