@@ -29,13 +29,32 @@ require (
 
 require (
 	github.com/carabiner-dev/model-signing v0.2.0
+	github.com/charmbracelet/glamour v1.0.1
 	github.com/policylabs/compliance v0.1.2-0.20261210232453-989e833fc5d0
 )
 
 require (
+	github.com/alecthomas/chroma/v2 v2.20.0 // indirect
+	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
+	github.com/aymerick/douceur v0.2.0 // indirect
+	github.com/charmbracelet/colorprofile v0.2.3-0.20250311203215-f60798e515dc // indirect
+	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834 // indirect
+	github.com/charmbracelet/x/ansi v0.10.2 // indirect
+	github.com/charmbracelet/x/cellbuf v0.0.13 // indirect
+	github.com/charmbracelet/x/exp/slice v0.0.0-20250327172914-2fdc97757edf // indirect
+	github.com/charmbracelet/x/term v0.2.1 // indirect
 	github.com/defenseunicorns/go-oscal v0.7.3 // indirect
+	github.com/dlclark/regexp2 v1.11.5 // indirect
 	github.com/gemaraproj/go-gemara v0.13.0 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
+	github.com/gorilla/css v1.0.1 // indirect
+	github.com/lucasb-eyer/go-colorful v1.3.0 // indirect
+	github.com/microcosm-cc/bluemonday v1.0.27 // indirect
+	github.com/muesli/reflow v0.3.0 // indirect
+	github.com/muesli/termenv v0.16.0 // indirect
+	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
+	github.com/yuin/goldmark v1.7.13 // indirect
+	github.com/yuin/goldmark-emoji v1.0.6 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 )
 
@@ -113,7 +132,7 @@ require (
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
+	golang.org/x/term v0.48.0
 	google.golang.org/grpc v1.85.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
@@ -220,7 +239,7 @@ require (
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af
 	github.com/policylabs/collector v0.5.0
-	github.com/policylabs/policy v0.7.1-0.20261215011909-8fbbd1493b43
+	github.com/policylabs/policy v0.7.1-0.20261215024234-a6b041345eaa
 	github.com/policylabs/predicates v0.6.2
 	github.com/policylabs/signer v0.8.0
 	github.com/regclient/regclient v0.12.0 // indirect

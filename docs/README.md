@@ -144,6 +144,7 @@ network access. Start there if you learn by poking at things.
     - Versions
   - Narrowing the Search
   - Output
+  - Seeing What a Policy Checks
   - The Index
   - Flags
 
