@@ -22,7 +22,16 @@ import (
 	"github.com/policylabs/ampel/pkg/evaluator/class"
 )
 
-var Identity = class.MustParseIdentity("protobom@v0")
+// Identity is the plugin's identity, what a policy names in its runtime to
+// require it (cel@v1?plugin:protobom=v1).
+//
+// v1 is the protobom CEL library that lets an expression read every field
+// of the data model, among them a person's url and the document types, and
+// whose author, supplier and originator functions return people an
+// expression can look into. A policy that depends on any of that requires
+// protobom=v1, and an engine with the older library refuses it instead of
+// failing on a missing key.
+var Identity = class.MustParseIdentity("protobom@v1")
 
 // sbomPredicateTypes lists the SBOM predicate types protobom's reader can
 // parse into a document. Predicates of any other type are not SBOMs and never
