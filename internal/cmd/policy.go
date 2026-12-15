@@ -156,11 +156,12 @@ func (o *policyFindOptions) Validate() error {
 
 func addPolicy(parentCmd *cobra.Command) {
 	cmd := &cobra.Command{
-		Short:             "find policies to evaluate",
+		Short:             "find policies to evaluate and see what they check",
 		Use:               "policy",
 		PersistentPreRunE: initLogging,
 	}
 	cmd.AddCommand(newPolicyFindCommand())
+	cmd.AddCommand(newPolicyShowCommand())
 	parentCmd.AddCommand(cmd)
 }
 
