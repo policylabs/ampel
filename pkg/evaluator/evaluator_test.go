@@ -151,6 +151,24 @@ func TestFactoryVersionMismatch(t *testing.T) {
 		_, ok := e.(*versionMismatchEvaluator)
 		require.False(t, ok, "satisfied plugin with transformer requirement should return a real evaluator")
 	})
+
+	// The protobom plugin is at v1: the CEL library that reads every field
+	// of the data model. A policy relying on it requires protobom=v1.
+	t.Run("protobom plugin satisfies v1 and not a later version", func(t *testing.T) {
+		t.Parallel()
+		e, err := f.Get(opts, class.MustParseClass("cel@v0?plugin:protobom=v1"))
+		require.NoError(t, err)
+		_, ok := e.(*versionMismatchEvaluator)
+		require.False(t, ok, "protobom=v1 should return a real evaluator")
+
+		e, err = f.Get(opts, class.MustParseClass("cel@v0?plugin:protobom=v2"))
+		require.NoError(t, err)
+		_, ok = e.(*versionMismatchEvaluator)
+		require.True(t, ok, "protobom=v2 should return a versionMismatchEvaluator")
+		result, err := e.ExecTenet(context.Background(), opts, &papi.Tenet{Id: "t"}, nil)
+		require.NoError(t, err)
+		require.Contains(t, result.GetError().GetMessage(), "protobom@v1")
+	})
 }
 
 func TestFactorySkipUnsupportedRuntime(t *testing.T) {
