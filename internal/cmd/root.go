@@ -77,6 +77,7 @@ func New() *cobra.Command {
 	)
 	addVerify(rootCmd)
 	addCompliance(rootCmd)
+	addPolicy(rootCmd)
 	rootCmd.AddCommand(version.WithFont("doom"))
 	installHelp(rootCmd)
 	return rootCmd

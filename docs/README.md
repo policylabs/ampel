@@ -139,6 +139,14 @@ network access. Start there if you learn by poking at things.
   - Exit Codes
   - Flags
 
+- [Finding Policies](08-finding-policies.md)
+  - Finding Policies for Attestations
+    - Versions
+  - Narrowing the Search
+  - Output
+  - The Index
+  - Flags
+
 - Appendix A: The AMPEL CEL Runtime
   - The Runtime Environment
   - AMPEL Functions

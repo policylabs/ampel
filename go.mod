@@ -8,7 +8,7 @@ require (
 	github.com/carabiner-dev/command v0.3.5
 	github.com/carabiner-dev/hasher v0.3.0
 	github.com/carabiner-dev/osv v0.1.2
-	github.com/carabiner-dev/termtable v1.1.2
+	github.com/carabiner-dev/termtable v1.1.3
 	github.com/fatih/color v1.19.0
 	github.com/in-toto/attestation v1.2.0
 	github.com/jedib0t/go-pretty/v6 v6.9.6
@@ -119,7 +119,7 @@ require (
 )
 
 require (
-	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 // indirect
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 // indirect
 	buf.build/go/protovalidate v1.4.1 // indirect
 	cel.dev/expr v0.25.3 // indirect
 	cloud.google.com/go v0.123.0 // indirect
@@ -218,9 +218,9 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/ossf/osv-schema/bindings/go v0.0.0-20260730052020-9509daabeece // indirect
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
-	github.com/policylabs/attestation v0.3.1
+	github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af
 	github.com/policylabs/collector v0.5.0
-	github.com/policylabs/policy v0.7.1-0.20261210224720-6d0657d1d8a6
+	github.com/policylabs/policy v0.7.1-0.20261215011909-8fbbd1493b43
 	github.com/policylabs/predicates v0.6.2
 	github.com/policylabs/signer v0.8.0
 	github.com/regclient/regclient v0.12.0 // indirect

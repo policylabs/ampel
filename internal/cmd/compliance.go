@@ -206,27 +206,33 @@ func (o *complianceOptions) Validate() error {
 	return errors.Join(errs...)
 }
 
-// SubjectDescriptor resolves the subject into a resource descriptor. As in
-// verify, anything shaped like a digest is one and never a file, so a file
-// cannot shadow a hash.
+// SubjectDescriptor resolves the subject into a resource descriptor.
 func (o *complianceOptions) SubjectDescriptor() (attestation.Subject, error) {
+	return subjectDescriptor(o.Subject)
+}
+
+// subjectDescriptor resolves a subject named in a flag, a digest
+// (algo:value) or the path of a file to hash, into a resource descriptor.
+// As in verify, anything shaped like a digest is one and never a file, so a
+// file cannot shadow a hash.
+func subjectDescriptor(spec string) (attestation.Subject, error) {
 	switch {
-	case subject.LooksLikeDigest(o.Subject):
-		algo, val, err := subject.ParseDigest(o.Subject)
+	case subject.LooksLikeDigest(spec):
+		algo, val, err := subject.ParseDigest(spec)
 		if err != nil {
-			return nil, fmt.Errorf("invalid subject hash %q: %w", o.Subject, err)
+			return nil, fmt.Errorf("invalid subject hash %q: %w", spec, err)
 		}
 		return &intoto.ResourceDescriptor{
 			Digest: map[string]string{string(algo): val},
 		}, nil
-	case helpers.Exists(o.Subject):
-		hashes, err := hasher.New().HashFiles([]string{o.Subject})
+	case helpers.Exists(spec):
+		hashes, err := hasher.New().HashFiles([]string{spec})
 		if err != nil {
 			return nil, fmt.Errorf("hashing subject file: %w", err)
 		}
 		return hashes.ToResourceDescriptors()[0], nil
 	default:
-		return nil, fmt.Errorf("unable to identify subject string %q", o.Subject)
+		return nil, fmt.Errorf("unable to identify subject string %q", spec)
 	}
 }
 
