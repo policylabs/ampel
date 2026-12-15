@@ -111,6 +111,55 @@ outputs are useful when a policy needs to express in its evaluation results  the
 data it looked at when evaluating. See the outputs section later in the handbook
 for more information.
 
+### Transformers
+
+A policy can declare transformers: steps that reshape the predicates after
+they are collected and before any tenet or condition sees them. Each is named
+by its id and takes its own `config`.
+
+#### `internal:latest`
+
+Some things are attested again each time they change: a release whose assets
+arrive after it is cut, a scan that is repeated. Every statement is still
+found by the same subject, and the policy wants the newest one. The `latest`
+transformer orders the predicates by the value of an expression and keeps the
+latest of them.
+
+```hjson
+transformers: [
+    {
+        id: "internal:latest"
+        config: {
+            types: ["https://example.com/release/v1"]
+            key:   "predicate.data.name"
+            order: "timestamp(predicate.data.modifiedAt)"
+            keep:  1
+        }
+    }
+]
+```
+
+| Field | Default | |
+| --- | --- | --- |
+| `order` | required | A CEL expression evaluated on each predicate. The predicates are ordered by its value, the greatest first: a timestamp, a number, a string. |
+| `key` | one group | A CEL expression that groups the predicates. The latest are kept of each group and not of all: with the example, the newest statement of each release. |
+| `types` | all | The predicate types the transformer touches. Predicates of any other type pass through as they are. |
+| `keep` | `1` | How many predicates are kept of each group. `0` keeps them all, ordered. |
+
+The expressions read `predicate` as a tenet does (`predicate.data`,
+`predicate.predicate_type`, `predicate.verification`) and `subject`. Runtime
+plugins, the context and outputs are not available to them.
+
+- The kept predicates of a group take the place of the group's first one, so
+  `predicate` is the latest of the first group.
+- A predicate for which `order` fails or gives null (it lacks the field) goes
+  after every predicate that has a value, and never displaces one.
+- Predicates that order the same keep the order they were collected in.
+- It is an error when a group's values cannot be compared with each other, and
+  when a group has to lose predicates and `order` gave a value for none of
+  them: nothing says which is the latest, and an expression that misspells a
+  field should not quietly pick one.
+
 ## Referencing Policies
 
 A PolicySet or a PolicyGroup does not need to contain the policies it is made
