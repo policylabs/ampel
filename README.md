@@ -74,7 +74,7 @@ docker run --rm -v "$PWD:/work" -w /work ghcr.io/policylabs/ampel:v1.4.2 \
 ### GitHub Action
 
 Ampel is also available as a GitHub Action for use in CI/CD workflows.
-See [carabiner-dev/actions](https://github.com/carabiner-dev/actions) for
+See [policylabs/actions](https://github.com/policylabs/actions) for
 setup instructions and usage examples.
 
 ## Quick Start
