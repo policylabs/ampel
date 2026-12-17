@@ -149,8 +149,8 @@ the results bound to it:
 Two flags change what is asked for:
 
 - `--exclude` leaves controls or requirements out of the check. They are
-  reported as excluded and do not count. Say why after an equal sign, and
-  the report has the reason: `--exclude "OSPS-AC-03=We have no direct
+  reported as excluded and do not count. Say why after a colon, and
+  the report has the reason: `--exclude "OSPS-AC-03:We have no direct
   commits"`. Several separated with commas share the reason, and the flag
   can be repeated.
 - `--allow-not-evaluated` lets the check pass with controls that have no
@@ -278,7 +278,7 @@ and `INCOMPLETE`, when nothing was evaluated or asked for, and on any error.
 | `-c`, `--collector` | Collectors to fetch the results of the subject from. Signed results only. |
 | `-k`, `--key` | Public keys to verify signatures with. |
 | `--signer` | Signer identities to accept results from. |
-| `--exclude` | Controls or requirements to leave out of the check, and why: `ID[,ID...][=REASON]`. Can be repeated. |
+| `--exclude` | Controls or requirements to leave out of the check, and why: `ID[,ID...][:REASON]`. Can be repeated. |
 | `--allow-not-evaluated` | Let the check pass with controls that have no results. |
 | `-f`, `--format` | Output format: `tty`, `report`, `vsa` or `svr`. |
 | `--attest-results` | Write the attestation of the check to `--results-path`. |

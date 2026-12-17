@@ -89,18 +89,18 @@ func TestComplianceValidate(t *testing.T) {
 	opts.Subject = "sha256:" + complianceDigest
 	require.NoError(t, opts.Validate())
 
-	opts.Exclusions = []string{"=no control"}
+	opts.Exclusions = []string{":no control"}
 	require.ErrorContains(t, opts.Validate(), "invalid exclusion")
 }
 
-// A reason can have commas and equal signs of its own.
+// A reason can have commas and colons of its own.
 func TestComplianceExclusions(t *testing.T) {
 	t.Parallel()
 	opts := newComplianceOptions()
 	cmd := &cobra.Command{}
 	opts.AddFlags(cmd)
 	require.NoError(t, cmd.ParseFlags([]string{
-		"--exclude", "AC-01,AC-02", "--exclude", "AC-03, AC-04.01 = no tool, a=b", "--exclude", "AC-05",
+		"--exclude", "AC-01,AC-02", "--exclude", "AC-03, AC-04.01 : no tool, a:b", "--exclude", "AC-05",
 	}))
 	got, err := parseExclusions(opts.Exclusions)
 	require.NoError(t, err)
@@ -109,10 +109,10 @@ func TestComplianceExclusions(t *testing.T) {
 		pairs = append(pairs, [2]string{e.GetId(), e.GetReason()})
 	}
 	require.Equal(t, [][2]string{
-		{"AC-01", ""}, {"AC-02", ""}, {"AC-03", "no tool, a=b"}, {"AC-04.01", "no tool, a=b"}, {"AC-05", ""},
+		{"AC-01", ""}, {"AC-02", ""}, {"AC-03", "no tool, a:b"}, {"AC-04.01", "no tool, a:b"}, {"AC-05", ""},
 	}, pairs)
 
-	for _, bad := range []string{"", "=why", "AC-01,,AC-02"} {
+	for _, bad := range []string{"", ":why", "AC-01,,AC-02"} {
 		_, err := parseExclusions([]string{bad})
 		require.ErrorContains(t, err, "invalid exclusion", bad)
 	}
@@ -185,7 +185,7 @@ func TestComplianceRun(t *testing.T) {
 		{
 			name:     "exclude",
 			controls: map[string]string{"01": papi.StatusPASS},
-			mutate:   func(o *complianceOptions) { o.Exclusions = []string{"TEST-AC-02=Not ours, yet"} },
+			mutate:   func(o *complianceOptions) { o.Exclusions = []string{"TEST-AC-02:Not ours, yet"} },
 			status:   fwk.StatusPass,
 			output:   []string{"1 checked: 1 PASS, 1 EXCLUDED", "left out of the check: Not ours, yet"},
 		},
