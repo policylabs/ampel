@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 
 	keyOpts "github.com/carabiner-dev/command/keys"
 	"github.com/carabiner-dev/command/subject"
@@ -16,6 +17,7 @@ import (
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
 	fwk "github.com/policylabs/compliance"
+	v0 "github.com/policylabs/compliance/api/v0"
 	"github.com/policylabs/signer"
 	signerOpts "github.com/policylabs/signer/options"
 	"github.com/spf13/cobra"
@@ -65,6 +67,10 @@ type complianceOptions struct {
 	// Collectors are the init strings of the repositories to fetch the
 	// results of the subject from.
 	Collectors []string
+
+	// Exclusions are the controls and items to leave out of the check, as
+	// the flag takes them: ID[,ID...][:REASON].
+	Exclusions []string
 
 	// Format is the output format: a table, or the attestation of the
 	// check as a VSA or an SVR.
@@ -132,11 +138,11 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSliceVar(
 		&o.IdentityStrings, "signer", []string{}, "define signer identities to accept results from",
 	)
-	cmd.Flags().StringSliceVar(
-		&o.Exclude, "exclude", []string{}, "controls or items to leave out of the check",
+	cmd.Flags().StringArrayVar(
+		&o.Exclusions, "exclude", []string{}, "controls or items to leave out of the check, and why: ID[,ID...][:REASON]",
 	)
 	cmd.Flags().BoolVar(
-		&o.AllowNotEvaluated, "allow-not-evaluated", false, "don't fail on controls with no results",
+		&o.AllowNotEvaluated, "allow-not-evaluated", false, "let the check pass with controls that have no results",
 	)
 	cmd.Flags().BoolVar(
 		&o.SetExitCode, "exit-code", true, "exit non-zero when the framework is not met",
@@ -178,6 +184,9 @@ func (o *complianceOptions) Validate() error {
 	}
 	if o.Subject == "" {
 		errs = append(errs, errors.New("no subject specified, use --subject"))
+	}
+	if _, err := parseExclusions(o.Exclusions); err != nil {
+		errs = append(errs, err)
 	}
 	if !o.stdoutIsAttestation() {
 		if _, err := render.GetComplianceDriver(o.Format); err != nil {
@@ -266,9 +275,12 @@ was evaluated on the subject and how it ended:
       https://example.com/framework.yaml results.intoto.json
 
 The subject meets the framework when every control it defines passes. A
-control with no results fails the check, unless --allow-not-evaluated is
-set. Use --profile to check one profile or level of the framework, and
---exclude to leave controls out.
+control with no results leaves the check incomplete, which is not a pass,
+unless --allow-not-evaluated is set. Use --profile to check one profile or
+level of the framework, and --exclude to leave controls out, with the
+reason after a colon. The report of the check has it:
+
+  --exclude "AC-03:We have no direct commits, every change is a merge"
 
 Results name the controls as the authors of the policies wrote them. When
 they do not declare the definition of their framework, tell the check the
@@ -285,8 +297,8 @@ The check is written as a table. With --format report it is written as an
 attestation instead: the full report, with every control, its status and
 the results it was drawn from. With --format vsa or --format svr it is
 attested as a summary whose policy is the framework, listing the controls
-that passed and, when the whole check passed, a level for the framework
-itself.
+that passed and, when the whole check passed with no control left out, a
+level for the framework itself.
 
 To keep the table and also write the attestation to a file, use
 --attest-results, with --attest-format and --results-path. Add --sign to
@@ -317,6 +329,24 @@ The command exits non-zero when the subject does not meet the framework.
 	return cmd
 }
 
+// parseExclusions reads the values of --exclude, each ID[,ID...][:REASON].
+// The reason is everything after the first colon, and is that of all
+// the ids before it.
+func parseExclusions(values []string) ([]*v0.Exclusion, error) {
+	ret := []*v0.Exclusion{}
+	for _, value := range values {
+		ids, reason, _ := strings.Cut(value, ":")
+		for id := range strings.SplitSeq(ids, ",") {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				return nil, fmt.Errorf("invalid exclusion %q: no control or item, use ID:REASON", value)
+			}
+			ret = append(ret, &v0.Exclusion{Id: id, Reason: strings.TrimSpace(reason)})
+		}
+	}
+	return ret, nil
+}
+
 // Run runs the check and writes its outcome.
 func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 	subj, err := o.SubjectDescriptor()
@@ -328,6 +358,10 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 		return nil, err
 	}
 	o.Keys = keys
+
+	if o.Exclude, err = parseExclusions(o.Exclusions); err != nil {
+		return nil, err
+	}
 
 	sigVerifier, err := pkiSignatureVerifier(o.PKI)
 	if err != nil {
@@ -356,7 +390,7 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 // exitNonZero reports if the command must exit with a non-zero code for
 // the status of a check. As in verify, a subject that passed, enforced or
 // not, exits zero. Anything else does not show that it meets the
-// framework: a failure, or a check in which nothing was evaluated or
+// framework: a failure, a check that is incomplete, or one in which nothing was evaluated or
 // nothing was asked for.
 func (o *complianceOptions) exitNonZero(status string) bool {
 	if !o.SetExitCode {

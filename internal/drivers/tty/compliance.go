@@ -61,6 +61,11 @@ func (d *Driver) complianceTable(report *fwk.Report) *termtable.Table {
 	head.AddCell(termtable.WithContent(d.Decorator.Bold("Status")))
 	head.AddCell(termtable.WithContent(d.Decorator.Bold("Details")))
 
+	reasons := map[string]string{}
+	for _, e := range report.Parameters.GetExcluded() {
+		reasons[e.GetId()] = e.GetReason()
+	}
+
 	for _, control := range report.Controls {
 		// What the check did not ask for is not part of it
 		if control.Status == fwk.StatusNotApplicable {
@@ -69,6 +74,9 @@ func (d *Driver) complianceTable(report *fwk.Report) *termtable.Table {
 		details := strings.TrimSpace(control.Control.Title)
 		if sources := assessmentPolicies(control.Assessments); sources != "" {
 			details = strings.TrimSpace(details + "\n" + w2(sources))
+		}
+		if _, ok := reasons[control.Control.ID]; ok && control.Status == fwk.StatusExcluded {
+			details = strings.TrimSpace(details + "\n" + w2(leftOut(reasons[control.Control.ID])))
 		}
 		row := t.AddRow()
 		row.AddCell(termtable.WithContent(d.Decorator.Bold(control.Control.ID)))
@@ -84,7 +92,7 @@ func (d *Driver) complianceTable(report *fwk.Report) *termtable.Table {
 			row.AddCell(termtable.WithContent("  " + req.Item.ID))
 			row.AddCell(termtable.WithContent(
 				fmt.Sprintf("%s %s", d.Decorator.StatusToDot(req.Status), req.Status)))
-			row.AddCell(termtable.WithContent(w2(itemDetails(req))))
+			row.AddCell(termtable.WithContent(w2(itemDetails(req, reasons[req.Item.ID]))))
 		}
 	}
 	return t
@@ -102,11 +110,21 @@ func addComplianceRow(t *termtable.Table, label, value string) {
 	)
 }
 
-// itemDetails tells where the status of an item comes from.
-func itemDetails(req *fwk.ItemReport) string {
+// leftOut says that something was excluded from the check and why, when a
+// reason was given.
+func leftOut(reason string) string {
+	if reason == "" {
+		return "left out of the check"
+	}
+	return "left out of the check: " + reason
+}
+
+// itemDetails tells where the status of an item comes from. The reason is
+// the one given to exclude it.
+func itemDetails(req *fwk.ItemReport, reason string) string {
 	switch {
 	case req.Status == fwk.StatusExcluded:
-		return "left out of the check"
+		return leftOut(reason)
 	case req.Inherited:
 		return "as the control"
 	case len(req.Assessments) == 0:

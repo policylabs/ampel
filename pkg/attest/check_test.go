@@ -102,6 +102,21 @@ func TestAttestCheckVSA(t *testing.T) {
 			name: "fail", status: fwk.StatusFail, second: fwk.StatusFail, complete: true,
 			result: "FAILED", levels: []any{"TEST_AC_01"},
 		},
+		{
+			// All was to be evaluated and nothing was
+			name: "nothing-evaluated", status: fwk.StatusNotEvaluated, second: fwk.StatusNotEvaluated,
+			result: "FAILED", levels: []any{"TEST_AC_01"},
+		},
+		{
+			// Not a pass, and a VSA has no other word for it
+			name: "not-allowed-incomplete", status: fwk.StatusIncomplete, second: fwk.StatusNotEvaluated,
+			result: "FAILED", levels: []any{"TEST_AC_01"},
+		},
+		{
+			// All that was asked for passed, which is not the framework
+			name: "excluded", status: fwk.StatusPass, second: fwk.StatusExcluded, complete: true,
+			result: "PASSED", levels: []any{"TEST_AC_01"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -133,6 +148,23 @@ func TestAttestCheckVSA(t *testing.T) {
 			}, predicate["inputAttestations"])
 			require.NotContains(t, predicate, "slsaVersion")
 		})
+	}
+}
+
+// A control that passed with one of its items left out is not claimed, and
+// neither is its framework.
+func TestAttestCheckExcludedItem(t *testing.T) {
+	t.Parallel()
+	for _, format := range []string{"vsa", "svr"} {
+		report := checkReport(fwk.StatusPass, fwk.StatusPass, true)
+		report.Controls[0].Items[1].Status = fwk.StatusExcluded
+		predicate, ok := attestCheck(t, report, format)["predicate"].(map[string]any)
+		require.True(t, ok)
+		levels := predicate["verifiedLevels"]
+		if format == "svr" {
+			levels = predicate["properties"]
+		}
+		require.Equal(t, []any{"TEST_AC_02"}, levels, format)
 	}
 }
 
@@ -263,7 +295,9 @@ func TestAttestCheckRefused(t *testing.T) {
 
 	// A check that evaluated nothing has no verdict to attest
 	for _, status := range []string{fwk.StatusNotEvaluated, fwk.StatusNotApplicable, ""} {
-		err := attester.AttestCheckTo(&buf, checkReport(status, status, false), WithFormat("vsa"))
+		report := checkReport(status, status, false)
+		report.Parameters = &v0.Parameters{AllowNotEvaluated: true}
+		err := attester.AttestCheckTo(&buf, report, WithFormat("vsa"))
 		require.ErrorIs(t, err, ErrNothingChecked, status)
 	}
 
@@ -352,7 +386,9 @@ func TestAttestCheckToFile(t *testing.T) {
 
 	// A refused attestation leaves no file behind
 	refused := filepath.Join(t.TempDir(), "refused.intoto.json")
-	err = New().AttestCheckToFile(refused, checkReport(fwk.StatusNotEvaluated, fwk.StatusNotEvaluated, false), WithFormat("vsa"))
+	report = checkReport(fwk.StatusNotEvaluated, fwk.StatusNotEvaluated, false)
+	report.Parameters = &v0.Parameters{AllowNotEvaluated: true}
+	err = New().AttestCheckToFile(refused, report, WithFormat("vsa"))
 	require.ErrorIs(t, err, ErrNothingChecked)
 	require.NoFileExists(t, refused)
 }

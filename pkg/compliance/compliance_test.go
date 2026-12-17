@@ -15,6 +15,7 @@ import (
 	"github.com/policylabs/attestation"
 	"github.com/policylabs/collector/envelope"
 	fwk "github.com/policylabs/compliance"
+	v0 "github.com/policylabs/compliance/api/v0"
 	"github.com/policylabs/compliance/loader"
 	papi "github.com/policylabs/policy/api/v1"
 	sapi "github.com/policylabs/signer/api/v1"
@@ -195,7 +196,7 @@ func TestCheck(t *testing.T) {
 		{
 			name:   "missing-evidence",
 			files:  func(t *testing.T) []string { return []string{attestTo(t, "ampel", all[0], all[1])} },
-			status: fwk.StatusFail,
+			status: fwk.StatusIncomplete,
 			expect: map[string]string{"TEST-AC-01": fwk.StatusPass, "TEST-AC-02": fwk.StatusNotEvaluated},
 		},
 		{
@@ -208,7 +209,7 @@ func TestCheck(t *testing.T) {
 		{
 			name:   "skipped-control",
 			files:  func(t *testing.T) []string { return []string{attestTo(t, "ampel", all[0], all[1])} },
-			mutate: func(o *Options) { o.Exclude = []string{"TEST-AC-02"} },
+			mutate: func(o *Options) { o.Exclude = []*v0.Exclusion{{Id: "TEST-AC-02", Reason: "not ours"}} },
 			status: fwk.StatusPass,
 			expect: map[string]string{"TEST-AC-01": fwk.StatusPass, "TEST-AC-02": fwk.StatusExcluded},
 		},
@@ -232,7 +233,7 @@ func TestCheck(t *testing.T) {
 		{
 			name:   "no-results",
 			files:  func(*testing.T) []string { return nil },
-			status: fwk.StatusFail,
+			status: fwk.StatusNotEvaluated,
 			expect: map[string]string{"TEST-AC-01": fwk.StatusNotEvaluated, "TEST-AC-02": fwk.StatusNotEvaluated},
 		},
 	} {
@@ -505,7 +506,7 @@ func TestFrameworkOptions(t *testing.T) {
 	require.NoError(t, err)
 	status, err := newChecker(t).CheckFramework(t.Context(), nil, framework, subject)
 	require.NoError(t, err)
-	require.Equal(t, fwk.StatusFail, status.Report.Status)
+	require.Equal(t, fwk.StatusNotEvaluated, status.Report.Status)
 	_, err = newChecker(t).CheckFramework(t.Context(), nil, nil, subject)
 	require.Error(t, err)
 }
@@ -554,7 +555,7 @@ func TestCheckCollectors(t *testing.T) {
 			t.Context(), &Options{AdmitUnverified: true}, frameworkPath, subject,
 		)
 		require.NoError(t, err)
-		require.Equal(t, fwk.StatusFail, status.Report.Status)
+		require.Equal(t, fwk.StatusIncomplete, status.Report.Status)
 		require.Equal(t, fwk.StatusNotEvaluated, statuses(status.Report)["TEST-AC-02"])
 		require.Len(t, status.Rejected, 1)
 		require.Equal(t, ReasonUnverified, status.Rejected[0].Reason)
