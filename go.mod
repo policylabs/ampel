@@ -30,7 +30,7 @@ require (
 require (
 	github.com/carabiner-dev/model-signing v0.2.0
 	github.com/charmbracelet/glamour v1.0.1
-	github.com/policylabs/compliance v0.1.2-0.20261210232453-989e833fc5d0
+	github.com/policylabs/compliance v0.1.2-0.20261217042532-fa28bd8d432b
 )
 
 require (

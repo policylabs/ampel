@@ -39,8 +39,8 @@ import (
 // Of a summary, the policy is the definition of the framework, the input
 // attestations are the results the check read, and the levels are the
 // controls of the framework that passed. When the whole check passed, with
-// nothing left without evaluating, one more level names the framework and
-// the profile checked.
+// nothing left without evaluating or out of it, one more level names the
+// framework and the profile checked.
 
 // formatReport is the name of the format of the full report of a check.
 const formatReport = "report"
@@ -90,15 +90,14 @@ func (a *ResultsAttester) AttestCheckTo(w io.Writer, report *fwk.Report, opts ..
 	}
 
 	// A summary has only a verdict to give
-	switch report.Status {
-	case fwk.StatusPass, fwk.StatusSoftFail, fwk.StatusFail:
-	default:
+	verdict := checkVerdict(report)
+	if verdict == "" {
 		return fmt.Errorf("check status %s: %w", report.Status, ErrNothingChecked)
 	}
 
 	switch o.Format {
 	case formatVSA:
-		return writeVSAStatement(w, subject, checkVSA(report), o)
+		return writeVSAStatement(w, subject, checkVSA(report, verdict), o)
 	case formatSVR:
 		svr, err := checkSVR(report)
 		if err != nil {
@@ -156,15 +155,15 @@ func writeReportStatement(w io.Writer, subject attestation.Subject, report *v0.R
 	return WriteStatement(w, statement, o)
 }
 
-// checkVSA builds the VSA of a compliance check.
-func checkVSA(report *fwk.Report) *v1.VerificationSummary {
+// checkVSA builds the VSA of a compliance check that ended in a verdict.
+func checkVSA(report *fwk.Report, verdict string) *v1.VerificationSummary {
 	vsa := &v1.VerificationSummary{
 		Verifier:           &v1.VerificationSummary_Verifier{Id: ampelVerifierID},
 		TimeVerified:       timestamppb.New(now()),
 		ResourceUri:        report.Subject.URI,
 		Policy:             &v1.VerificationSummary_Policy{},
 		InputAttestations:  subjectsToSummaryInputs(checkInputs(report)),
-		VerificationResult: resultStringToSLSAResult(report.Status),
+		VerificationResult: verdict,
 		VerifiedLevels:     checkLevels(report),
 	}
 	// The policy of a VSA is a URI and a digest: it has nowhere to list
@@ -177,6 +176,23 @@ func checkVSA(report *fwk.Report) *v1.VerificationSummary {
 		vsa.SlsaVersion = slsaVersion
 	}
 	return vsa
+}
+
+// checkVerdict returns the verdict a summary gives of a check, as a VSA
+// writes it. It is empty when there is none to give.
+//
+// A summary has no word for a check that is incomplete: the subject was not
+// shown to meet the framework, so it did not pass. The same goes for one in
+// which nothing was evaluated, unless that was allowed: then there is
+// nothing to say of it.
+func checkVerdict(report *fwk.Report) string {
+	status := report.Status
+	switch {
+	case status == fwk.StatusIncomplete,
+		status == fwk.StatusNotEvaluated && !report.Parameters.GetAllowNotEvaluated():
+		status = fwk.StatusFail
+	}
+	return resultStringToSLSAResult(status)
 }
 
 // checkSVR builds the SVR of a compliance check.
@@ -272,9 +288,18 @@ func checkPolicyImports(source *fwk.Definition) []any {
 // checkLevels returns the levels a compliance check earned: a label for
 // each control that passed and, when the whole check passed with nothing
 // left without evaluating, the label of the framework.
+//
+// A label is all a reader of a summary has: it cannot say that something
+// was left out. So a control with an item excluded from the check gets no
+// label, and neither does the framework when anything of it was.
 func checkLevels(report *fwk.Report) []string {
 	labels := []string{}
+	excluded := false
 	for _, control := range report.Controls {
+		if leavesOut(control) {
+			excluded = true
+			continue
+		}
 		if control.Status != fwk.StatusPass || control.Control == nil {
 			continue
 		}
@@ -283,12 +308,21 @@ func checkLevels(report *fwk.Report) []string {
 			labels = append(labels, label)
 		}
 	}
-	if report.Status == fwk.StatusPass && report.Complete {
+	if report.Status == fwk.StatusPass && report.Complete && !excluded {
 		if label := FrameworkLabel(report.Framework, report.Profile); label != "" && !slices.Contains(labels, label) {
 			labels = append(labels, label)
 		}
 	}
 	return labels
+}
+
+// leavesOut reports if a control, or any of its items, was left out of the
+// check.
+func leavesOut(control *fwk.ControlReport) bool {
+	return control.Status == fwk.StatusExcluded ||
+		slices.ContainsFunc(control.Items, func(item *fwk.ItemReport) bool {
+			return item.Status == fwk.StatusExcluded
+		})
 }
 
 // FrameworkLabel returns the level that says a subject meets a whole

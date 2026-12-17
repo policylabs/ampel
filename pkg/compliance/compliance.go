@@ -55,13 +55,13 @@ type Options struct {
 	// by that URL.
 	FrameworkURI string
 
-	// AllowNotEvaluated keeps controls nothing says were evaluated from
-	// failing the check.
+	// AllowNotEvaluated lets the check pass with controls nothing says
+	// were evaluated, where it would be incomplete.
 	AllowNotEvaluated bool
 
 	// Exclude lists controls and items of the framework to leave out of
-	// the check.
-	Exclude []string
+	// the check, with the reason for each. The report has both.
+	Exclude []*v0.Exclusion
 
 	// ResultFiles are paths to results attestations to read. A
 	// directory is read one level deep.

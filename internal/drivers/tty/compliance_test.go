@@ -62,7 +62,11 @@ func TestRenderCompliance(t *testing.T) {
 				},
 			},
 			{Control: &fwk.Control{ID: "AC-04", Title: "Retired"}, Status: fwk.StatusNotApplicable},
+			{Control: &fwk.Control{ID: "AC-05", Title: "Keep logs"}, Status: fwk.StatusExcluded},
 		},
+		Parameters: &v0.Parameters{Excluded: []*v0.Exclusion{
+			{Id: "AC-03.03", Reason: "one maintainer"}, {Id: "AC-05", Reason: "nothing runs"},
+		}},
 	}
 
 	var buf bytes.Buffer
@@ -72,12 +76,13 @@ func TestRenderCompliance(t *testing.T) {
 		"Compliance Check",
 		"Test Framework v1 (basic)",
 		"app.tar", "sha256:abc123",
-		"3 checked: 1 PASS, 1 FAIL, 1 PARTIAL",
+		"3 checked: 1 PASS, 1 FAIL, 1 PARTIAL, 1 EXCLUDED",
 		"AC-01", "Use MFA", "AC-01.01", "mfa-policy",
 		"branch-policy", "as the control",
 		"review-a PASS", "review-b FAIL",
 		"no results",
-		"left out of the check",
+		"left out of the check: one maintainer",
+		"left out of the check: nothing runs",
 	} {
 		require.Contains(t, out, s)
 	}

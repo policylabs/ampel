@@ -139,7 +139,8 @@ the results bound to it:
 | --- | --- |
 | `PASS` | Everything the check asked for passed. |
 | `SOFTFAIL` | Something failed in a policy that is not enforced. |
-| `FAIL` | A requirement failed, or one that was asked for has no results. |
+| `FAIL` | A requirement failed. |
+| `INCOMPLETE` | The status of a check where nothing failed and something has no results. It is not a pass. |
 | `PARTIAL` | Some requirements of a control passed and nothing says the others were evaluated. |
 | `NOT_EVALUATED` | Nothing says it was evaluated. |
 | `EXCLUDED` | It was left out of the check with `--exclude`. |
@@ -148,11 +149,16 @@ the results bound to it:
 Two flags change what is asked for:
 
 - `--exclude` leaves controls or requirements out of the check. They are
-  reported as excluded and do not count.
-- `--allow-not-evaluated` keeps controls with no results from failing the
-  check. The check then passes when nothing that was evaluated failed, but
-  it is marked as incomplete. When nothing at all was evaluated the status
-  is `NOT_EVALUATED`, not a pass.
+  reported as excluded and do not count. Say why after an equal sign, and
+  the report has the reason: `--exclude "OSPS-AC-03=We have no direct
+  commits"`. Several separated with commas share the reason, and the flag
+  can be repeated.
+- `--allow-not-evaluated` lets the check pass with controls that have no
+  results, when nothing that was evaluated failed. The report still says
+  that not everything was evaluated.
+
+When nothing at all was evaluated the status is `NOT_EVALUATED`, with
+either flag or none.
 
 ## Output
 
@@ -167,7 +173,7 @@ each status.
 ├────────────────────┬─────────────────────────────────────────────────────────┤
 │ Framework          │ Test Framework v1                                       │
 ├────────────────────┼─────────────────────────────────────────────────────────┤
-│ Status             │ ● FAIL                                                  │
+│ Status             │ ◐ INCOMPLETE                                            │
 ├────────────────────┼─────────────────────────────────────────────────────────┤
 │ Subject            │ sha256:ec5cbb4dfea31ebb0a69499dbdc77dc6655a9faac2c24183 │
 │                    │ b0e4dfe378f98684                                        │
@@ -211,7 +217,7 @@ The report is the whole of what the check found, in a predicate of type
 - The **framework** checked, with the URI and digest of its definition and
   of the documents it imports, and the profile.
 - The **status** of the check, whether it was complete, and the choices
-  it was done with: what was excluded, if controls with no results were
+  it was done with: what was excluded and why, if controls with no results were
   allowed, the identifiers the framework was accepted under.
 - Every **control** of the framework with its status, and each of its
   requirements with theirs.
@@ -236,15 +242,18 @@ In a VSA or an SVR:
 - The **input attestations** are the results the check counted.
 - The **verified levels** of a VSA, or the properties of an SVR, are the
   controls that passed, written as labels (`OSPS_AC_03`).
-- When the whole check passed with nothing left without evaluating, one
-  more level says the subject meets the framework: its identifier and the
+- When the whole check passed with nothing left without evaluating or
+  excluded, one more level says the subject meets the framework: its identifier and the
   profile checked, in upper case (`OSPS_BASELINE_MATURITY_1`). A check that
-  passed with `--allow-not-evaluated` and gaps claims its controls only.
+  passed with `--allow-not-evaluated` and gaps, or with `--exclude`, claims
+  its controls only. A control with a requirement excluded is not claimed
+  either: a label has no way to say what was left out.
 - The **verification result** of a VSA is `PASSED` for `PASS` and
-  `SOFTFAIL`, and `FAILED` for `FAIL`.
+  `SOFTFAIL`, and `FAILED` for `FAIL` and `INCOMPLETE`.
 
-A check that evaluated nothing has no verdict, and is not attested as a
-summary.
+A check that evaluated nothing is `FAILED` too, unless
+`--allow-not-evaluated` was set: then there is no verdict, and it is not
+attested as a summary.
 
 The summary of a check is a summary like any other, so it can be the
 results of a later check of the same subject. A report is not read as
@@ -253,8 +262,8 @@ results.
 ## Exit Codes
 
 As `ampel verify`, the command exits with zero when the subject passed,
-enforced or not (`PASS`, `SOFTFAIL`), and non-zero otherwise: on `FAIL`,
-when nothing was evaluated or asked for, and on any error.
+enforced or not (`PASS`, `SOFTFAIL`), and non-zero otherwise: on `FAIL`
+and `INCOMPLETE`, when nothing was evaluated or asked for, and on any error.
 `--exit-code=false` always exits zero when the check ran.
 
 ## Flags
@@ -269,8 +278,8 @@ when nothing was evaluated or asked for, and on any error.
 | `-c`, `--collector` | Collectors to fetch the results of the subject from. Signed results only. |
 | `-k`, `--key` | Public keys to verify signatures with. |
 | `--signer` | Signer identities to accept results from. |
-| `--exclude` | Controls or requirements to leave out of the check. |
-| `--allow-not-evaluated` | Do not fail on controls with no results. |
+| `--exclude` | Controls or requirements to leave out of the check, and why: `ID[,ID...][=REASON]`. Can be repeated. |
+| `--allow-not-evaluated` | Let the check pass with controls that have no results. |
 | `-f`, `--format` | Output format: `tty`, `report`, `vsa` or `svr`. |
 | `--attest-results` | Write the attestation of the check to `--results-path`. |
 | `--attest-format` | Format of that attestation: `vsa`, `svr` or `report`. |

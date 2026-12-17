@@ -66,6 +66,7 @@ func TestComplianceExitNonZero(t *testing.T) {
 		fwk.StatusSoftFail: false,
 		fwk.StatusFail:     true,
 		// Nothing shows the subject meets the framework
+		fwk.StatusIncomplete:    true,
 		fwk.StatusNotEvaluated:  true,
 		fwk.StatusNotApplicable: true,
 	} {
@@ -87,6 +88,34 @@ func TestComplianceValidate(t *testing.T) {
 	opts.Framework = complianceFramework
 	opts.Subject = "sha256:" + complianceDigest
 	require.NoError(t, opts.Validate())
+
+	opts.Exclusions = []string{"=no control"}
+	require.ErrorContains(t, opts.Validate(), "invalid exclusion")
+}
+
+// A reason can have commas and equal signs of its own.
+func TestComplianceExclusions(t *testing.T) {
+	t.Parallel()
+	opts := newComplianceOptions()
+	cmd := &cobra.Command{}
+	opts.AddFlags(cmd)
+	require.NoError(t, cmd.ParseFlags([]string{
+		"--exclude", "AC-01,AC-02", "--exclude", "AC-03, AC-04.01 = no tool, a=b", "--exclude", "AC-05",
+	}))
+	got, err := parseExclusions(opts.Exclusions)
+	require.NoError(t, err)
+	pairs := make([][2]string, 0, len(got))
+	for _, e := range got {
+		pairs = append(pairs, [2]string{e.GetId(), e.GetReason()})
+	}
+	require.Equal(t, [][2]string{
+		{"AC-01", ""}, {"AC-02", ""}, {"AC-03", "no tool, a=b"}, {"AC-04.01", "no tool, a=b"}, {"AC-05", ""},
+	}, pairs)
+
+	for _, bad := range []string{"", "=why", "AC-01,,AC-02"} {
+		_, err := parseExclusions([]string{bad})
+		require.ErrorContains(t, err, "invalid exclusion", bad)
+	}
 }
 
 func TestComplianceSubject(t *testing.T) {
@@ -143,8 +172,8 @@ func TestComplianceRun(t *testing.T) {
 		{
 			name:     "missing-results",
 			controls: map[string]string{"01": papi.StatusPASS},
-			status:   fwk.StatusFail, exit: true,
-			output: []string{"2 checked: 1 PASS, 1 NOT_EVALUATED"},
+			status:   fwk.StatusIncomplete, exit: true,
+			output: []string{"◐ INCOMPLETE", "2 checked: 1 PASS, 1 NOT_EVALUATED"},
 		},
 		{
 			name:     "missing-results-allowed",
@@ -156,9 +185,9 @@ func TestComplianceRun(t *testing.T) {
 		{
 			name:     "exclude",
 			controls: map[string]string{"01": papi.StatusPASS},
-			mutate:   func(o *complianceOptions) { o.Exclude = []string{"TEST-AC-02"} },
+			mutate:   func(o *complianceOptions) { o.Exclusions = []string{"TEST-AC-02=Not ours, yet"} },
 			status:   fwk.StatusPass,
-			output:   []string{"1 checked: 1 PASS, 1 EXCLUDED"},
+			output:   []string{"1 checked: 1 PASS, 1 EXCLUDED", "left out of the check: Not ours, yet"},
 		},
 		{
 			name:     "profile",
@@ -174,7 +203,7 @@ func TestComplianceRun(t *testing.T) {
 			mutate: func(o *complianceOptions) {
 				o.IdentityStrings = []string{"sigstore::https://accounts.example.com::ci@example.com"}
 			},
-			status: fwk.StatusFail, exit: true,
+			status: fwk.StatusNotEvaluated, exit: true,
 			output: []string{"Attestations not read: 1"},
 		},
 	} {
@@ -532,7 +561,7 @@ func TestComplianceCollectors(t *testing.T) {
 		opts.Collectors = []string{jsonl(t, data)}
 		status, err := run(t, opts)
 		require.NoError(t, err)
-		require.Equal(t, fwk.StatusFail, status.Report.Status)
+		require.Equal(t, fwk.StatusNotEvaluated, status.Report.Status)
 		require.Len(t, status.Rejected, 1)
 		require.Equal(t, compliance.ReasonUnverified, status.Rejected[0].Reason)
 	})

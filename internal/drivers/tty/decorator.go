@@ -52,7 +52,7 @@ func (d *Decorator) StatusToDot(status string) string {
 	case papi.StatusSKIP:
 		return w2("○")
 	// The statuses only a compliance check gives
-	case fwk.StatusPartial:
+	case fwk.StatusPartial, fwk.StatusIncomplete:
 		return y("◐")
 	case fwk.StatusNotEvaluated:
 		return w1("○")
