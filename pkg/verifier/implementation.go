@@ -1401,7 +1401,7 @@ func (di *defaultIplementation) VerifySubject(
 				Statements: []*papi.StatementRef{},
 				Error: &papi.Error{
 					Message:  ErrMissingAttestations.Error(),
-					Guidance: fmt.Sprintf("Missing attestations to evaluate the policy on %s", subjectToString(subject)),
+					Guidance: missingAttestationsGuidance(subject, slices.Collect(maps.Keys(idx))),
 				},
 			}
 			skipEval = true

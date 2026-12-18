@@ -226,7 +226,10 @@ func rootResults(opts *VerificationOptions, results papi.Results) papi.Results {
 	case *papi.ResultGroup:
 		r.Status = papi.StatusFAIL
 		r.DateEnd = now
-		r.Error = ErrAllSkipped.Error() + ": every block of the group skipped"
+		r.Error = &papi.Error{
+			Message:  ErrAllSkipped.Error(),
+			Guidance: "Every block of the group skipped. " + allSkippedGuidance,
+		}
 	}
 	return results
 }
@@ -248,7 +251,7 @@ func AllSkipped(results papi.Results) bool {
 	case *papi.ResultSet:
 		return r.GetError().GetMessage() == ErrAllSkipped.Error()
 	case *papi.ResultGroup:
-		return strings.HasPrefix(r.GetError(), ErrAllSkipped.Error())
+		return r.GetError().GetMessage() == ErrAllSkipped.Error()
 	}
 	return false
 }
@@ -886,7 +889,9 @@ func (ampel *Ampel) VerifySubjectWithPolicyGroup(
 		}
 	}
 	if len(fails) > 0 && res.Status == papi.StatusFAIL {
-		res.Error = fmt.Sprintf("Evaluation failed by blocks [%s]", strings.Join(fails, ", "))
+		res.Error = &papi.Error{
+			Message: fmt.Sprintf("Evaluation failed by blocks [%s]", strings.Join(fails, ", ")),
+		}
 	}
 
 	// If the group has enforce OFF, downgrade FAIL to SOFTFAIL so the result
@@ -1000,9 +1005,156 @@ func (ampel *Ampel) verifySubjectWithBlock(
 				}
 			}
 		}
+
+		// When policies were not evaluated for lack of attestations, the
+		// block says what to publish for all of them in one place. The
+		// message of the error stays as the policies gave it.
+		if guidance := blockMissingAttestationsGuidance(assertMode, block.GetPolicies(), rset.Results); guidance != "" {
+			if rset.Error == nil {
+				rset.Error = &papi.Error{}
+			}
+			rset.Error.Guidance = guidance
+		}
 	}
 
 	return rset, nil
+}
+
+// missingEvidence is what a policy of a block lacked to be evaluated: the
+// predicate types its unevaluated tenets read, about the subject it was
+// verified on.
+type missingEvidence struct {
+	policy  string
+	subject string
+	types   []string
+}
+
+// collectMissingEvidence reads the results of the policies of a block and
+// returns, for each policy that has tenets not evaluated for lack of
+// attestations, the predicate types those tenets read: the types of the
+// policy and those of each tenet. The second value tells if every policy
+// that did not pass lacked attestations.
+func collectMissingEvidence(policies []*papi.Policy, results []*papi.Result) ([]missingEvidence, bool) {
+	missing := []missingEvidence{}
+	allMissing := true
+	for i, res := range results {
+		if res.GetStatus() != papi.StatusFAIL && res.GetStatus() != papi.StatusSOFTFAIL {
+			continue
+		}
+		if i >= len(policies) {
+			allMissing = false
+			continue
+		}
+		p := policies[i]
+
+		types := map[string]struct{}{}
+		found := false
+		for j, er := range res.GetEvalResults() {
+			if !er.MissingAttestations() {
+				continue
+			}
+			found = true
+			for _, t := range p.GetPredicates().GetTypes() {
+				types[t] = struct{}{}
+			}
+			// The results are in the order of the tenets. When they are
+			// not one for each, which tenet a result is of is not known.
+			if len(res.GetEvalResults()) == len(p.GetTenets()) {
+				for _, t := range p.GetTenets()[j].GetPredicates().GetTypes() {
+					types[t] = struct{}{}
+				}
+			}
+		}
+		if !found || len(types) == 0 {
+			allMissing = false
+			continue
+		}
+
+		name := res.GetPolicy().GetId()
+		if name == "" {
+			name = p.GetId()
+		}
+		missing = append(missing, missingEvidence{
+			policy:  name,
+			subject: strings.TrimSpace(subjectToString(res.GetSubject())),
+			types:   slices.Sorted(maps.Keys(types)),
+		})
+	}
+	return missing, allMissing && len(missing) > 0
+}
+
+// blockMissingAttestationsGuidance gathers what the policies of a block
+// lacked to be evaluated into the guidance of the block: one line for each
+// policy, with the predicate types to publish about its subject.
+//
+// In a block where every policy has to pass, each line is needed. In one
+// where a single policy is enough (OR), any one line is, and the guidance is
+// only written when all the policies that did not pass lacked attestations:
+// if one of them was evaluated and failed, its own guidance says more.
+func blockMissingAttestationsGuidance(assertMode string, policies []*papi.Policy, results []*papi.Result) string {
+	missing, allMissing := collectMissingEvidence(policies, results)
+	if len(missing) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+	if assertMode == assertModeOR {
+		if !allMissing {
+			return ""
+		}
+		if len(missing) == 1 {
+			b.WriteString("No attestations were found to evaluate the policy of this block. Publish:")
+		} else {
+			b.WriteString("No attestations were found to evaluate any policy of this block, and one that passes is enough. Publish, for any one of them:")
+		}
+	} else {
+		b.WriteString("Attestations are missing to evaluate this block. Publish, for each policy:")
+	}
+
+	for _, m := range missing {
+		about := m.subject
+		if about == "" {
+			about = "the subject"
+		}
+		kind := "the predicate type"
+		if len(m.types) > 1 {
+			kind = "one of the predicate types"
+		}
+		fmt.Fprintf(&b, "\n- %s: an attestation about %s with %s %s", m.policy, about, kind, strings.Join(m.types, ", "))
+	}
+	return b.String()
+}
+
+// missingAttestationsGuidance says what to publish for a tenet that was not
+// evaluated because no attestation it reads was found for the subject: the
+// predicate types the tenet takes, any one of which lets it be evaluated.
+// The types are sorted, so the same tenet always gets the same guidance.
+func missingAttestationsGuidance(subject attestation.Subject, types []attestation.PredicateType) string {
+	names := make([]string, 0, len(types))
+	for _, t := range types {
+		names = append(names, string(t))
+	}
+	slices.Sort(names)
+
+	about := strings.TrimSpace(subjectToString(subject))
+	if about == "" {
+		about = "the subject"
+	}
+
+	switch len(names) {
+	case 0:
+		return fmt.Sprintf("No attestation to evaluate the policy was found for %s.", about)
+	case 1:
+		return fmt.Sprintf(
+			"No attestation of the type this check reads was found for %s. Publish an attestation about it with the predicate type %s",
+			about, names[0],
+		)
+	default:
+		return fmt.Sprintf(
+			"No attestation of a type this check reads was found for %s. Publish an attestation about it with one of these predicate types: %s",
+			about, strings.Join(names, ", "),
+		)
+	}
 }
 
 // subjectToString builds a string to make a subject more human-readable
@@ -1237,6 +1389,11 @@ func failPolicyGroupWithError(p *papi.PolicyGroup, chain []*papi.ChainedSubject,
 	if subject == nil {
 		subject = &gointoto.ResourceDescriptor{}
 	}
+	guidance := ""
+	//nolint:errorlint
+	if pe, ok := err.(PolicyError); ok {
+		guidance = pe.Guidance
+	}
 	res := &papi.ResultGroup{
 		Status:    papi.StatusFAIL,
 		DateStart: timestamppb.Now(),
@@ -1254,7 +1411,10 @@ func failPolicyGroupWithError(p *papi.PolicyGroup, chain []*papi.ChainedSubject,
 			Uri:    subject.GetUri(),
 			Digest: subject.GetDigest(),
 		},
-		Error: err.Error(),
+		Error: &papi.Error{
+			Message:  err.Error(),
+			Guidance: guidance,
+		},
 	}
 
 	return res
