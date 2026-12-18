@@ -38,15 +38,17 @@ func TestVerifyOptions_SignGate(t *testing.T) {
 		name          string
 		sign          bool
 		attestResults bool
+		push          []string
 		format        string
 		wantSignError bool
 	}{
-		{"no sign no gate", false, false, "tty", false},
-		{"sign without target", true, false, "tty", true},
-		{"sign with attest-results", true, true, "tty", false},
-		{"sign with format=attestation", true, false, "attestation", false},
-		{"sign with format=vsa", true, false, "vsa", false},
-		{"sign with format=svr", true, false, "svr", false},
+		{"no sign no gate", false, false, nil, "tty", false},
+		{"sign without target", true, false, nil, "tty", true},
+		{"sign with attest-results", true, true, nil, "tty", false},
+		{"sign with push", true, false, []string{"github:org/repo"}, "tty", false},
+		{"sign with format=attestation", true, false, nil, "attestation", false},
+		{"sign with format=vsa", true, false, nil, "vsa", false},
+		{"sign with format=svr", true, false, nil, "svr", false},
 	}
 
 	for _, tc := range cases {
@@ -54,6 +56,7 @@ func TestVerifyOptions_SignGate(t *testing.T) {
 			o := base()
 			o.Sign = tc.sign
 			o.AttestResults = tc.attestResults
+			o.Push = tc.push
 			o.Format = tc.format
 			err := o.Validate()
 			// Validate may surface unrelated errors (e.g. nonexistent

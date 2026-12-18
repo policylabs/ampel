@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -141,6 +142,11 @@ type verifyOptions struct {
 	// PKI holds the certificates of an organization's PKI to trust when
 	// verifying the signatures of attestations.
 	PKI *signerOpts.PKIVerifySet
+
+	// Push are the repositories to push the results attestation to, named
+	// as collectors are. The attestation pushed is the one in AttestFormat,
+	// written to ResultsAttestationPath or not.
+	Push []string
 }
 
 // addArtifactFlags adds the flags that name a file or digest subject. They
@@ -239,6 +245,10 @@ func (o *verifyOptions) AddFlags(cmd *cobra.Command) {
 	)
 
 	cmd.PersistentFlags().StringSliceVar(
+		&o.Push, "push", []string{}, pushFlagHelp,
+	)
+
+	cmd.PersistentFlags().StringSliceVar(
 		&o.Publishers, "publish", []string{}, "publishers to emit evaluation results to, as \"driver:spec\"",
 	)
 
@@ -310,7 +320,7 @@ func (o *verifyOptions) groupFlags(cmd *cobra.Command) {
 	groupFlags(cmd, grpEvidence, "key", "attestation", "collector", "signer", "registry-attestations")
 	groupFlags(cmd, grpEvidence, pkiFlagNames...)
 	groupFlags(cmd, grpContext, "context", "context-json", "context-yaml", "context-env")
-	groupFlags(cmd, grpResults, "attest-results", "embed-evidence", "attest-format", "results-path", "format", "publish")
+	groupFlags(cmd, grpResults, "attest-results", "embed-evidence", "attest-format", "results-path", "push", "format", "publish")
 	groupFlags(cmd, grpVerification, "exit-code", "allow-skip", "fail-skip", "workers", "allow-empty-set-chain", "skip-unsupported-runtime")
 	groupFlags(cmd, grpSigning, "sign")
 	// Sweep every flag the SignerSet just registered into the
@@ -426,8 +436,8 @@ func (o *verifyOptions) Validate() error {
 
 	if o.Sign {
 		_, stdoutIsAttest := attestFormatFor(o.Format)
-		if !o.AttestResults && !stdoutIsAttest {
-			errs = append(errs, errors.New("--sign requires --attest-results or --format=attestation|vsa|svr (nothing to sign otherwise)"))
+		if !o.attests() && !stdoutIsAttest {
+			errs = append(errs, errors.New("--sign requires --attest-results, --push or --format=attestation|vsa|svr (nothing to sign otherwise)"))
 		}
 		if err := o.SignerSet.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("validating signer config: %w", err))
@@ -436,6 +446,12 @@ func (o *verifyOptions) Validate() error {
 	errs = append(errs, validatePKI(o.PKI))
 
 	return errors.Join(errs...)
+}
+
+// attests reports if the results are attested in AttestFormat: to write
+// the attestation to a file, to push it, or both.
+func (o *verifyOptions) attests() bool {
+	return o.AttestResults || len(o.Push) > 0
 }
 
 // possibleStatuses lists the statuses a run may answer at the root: a
@@ -462,7 +478,7 @@ func (o *verifyOptions) checkOutputsRenderStatuses() []error {
 				o.Format, status,
 			))
 		}
-		if o.AttestResults && !attester.SupportsStatus(o.AttestFormat, status) {
+		if o.attests() && !attester.SupportsStatus(o.AttestFormat, status) {
 			errs = append(errs, fmt.Errorf(
 				"--attest-format=%s cannot record a %s result, which this run may produce (pick a format that can, or drop --allow-skip)",
 				o.AttestFormat, status,
@@ -686,6 +702,13 @@ func (opts *verifyOptions) Run() error {
 		return fmt.Errorf("loading repository collector types: %w", err)
 	}
 
+	// Before the evaluation, so that it does not run to find out there is
+	// nowhere to push its attestation to.
+	push, err := newPusher(opts.Push)
+	if err != nil {
+		return err
+	}
+
 	if err := opts.LoadPublicKeys(); err != nil {
 		return fmt.Errorf("loading keys: %w", err)
 	}
@@ -779,13 +802,8 @@ func (opts *verifyOptions) Run() error {
 	}
 	attester := attest.New(attesterOpts...)
 
-	if opts.AttestResults {
-		if err := attester.AttestToFile(
-			opts.ResultsAttestationPath, results,
-			attest.WithFormat(opts.AttestFormat),
-		); err != nil {
-			return fmt.Errorf("attesting results: %w", err)
-		}
+	if err := opts.attestResults(context.Background(), attester, results, push); err != nil {
+		return err
 	}
 
 	if stdoutIsAttest {
@@ -836,6 +854,30 @@ func (opts *verifyOptions) Run() error {
 	}
 
 	return nil
+}
+
+// attestResults attests the results in AttestFormat, writes the
+// attestation to ResultsAttestationPath when the options ask for the file
+// and pushes it to the repositories of push. The file and the repositories
+// get the same attestation, made once. It is rendered in full before the
+// file is touched or anything is pushed: a refused or failed attestation
+// leaves nothing behind.
+func (opts *verifyOptions) attestResults(
+	ctx context.Context, attester *attest.ResultsAttester, results papi.Results, push *pusher,
+) error {
+	if !opts.attests() {
+		return nil
+	}
+	var buf bytes.Buffer
+	if err := attester.AttestTo(&buf, results, attest.WithFormat(opts.AttestFormat)); err != nil {
+		return fmt.Errorf("attesting results: %w", err)
+	}
+	if opts.AttestResults {
+		if err := os.WriteFile(opts.ResultsAttestationPath, buf.Bytes(), 0o644); err != nil { //nolint:gosec // an attestation is meant to be read
+			return fmt.Errorf("writing results attestation: %w", err)
+		}
+	}
+	return push.Push(ctx, buf.Bytes())
 }
 
 // buildContextProviders initializes the context providers defined in the

@@ -206,6 +206,9 @@ VSA or an SVR.
   `--attest-format` picks `vsa`, the default, `svr` or `report`, and
   `--results-path` the file, `compliance.intoto.json` unless told
   otherwise.
+- `--push` stores it in an attestation repository, named as `--collector`
+  names them, in the format of `--attest-format`: see
+  [pushing the attestation](02-ampel-attestations.md#pushing-the-attestation).
 - `--sign` signs the attestation, with the same
   [signing options](06-eval-results.md#signing-the-results-attestations) as `ampel verify`.
 
@@ -284,5 +287,6 @@ and `INCOMPLETE`, when nothing was evaluated or asked for, and on any error.
 | `--attest-results` | Write the attestation of the check to `--results-path`. |
 | `--attest-format` | Format of that attestation: `vsa`, `svr` or `report`. |
 | `--results-path` | Path of the attestation of the check. |
+| `--push` | Repositories to push the attestation of the check to, in `--attest-format`. Can be repeated. |
 | `--sign` | Sign the attestation of the check. |
 | `--exit-code` | Exit non-zero when the framework is not met. On by default. |

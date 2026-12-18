@@ -4,6 +4,8 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -81,6 +83,11 @@ type complianceOptions struct {
 	AttestCheck     bool
 	AttestFormat    string
 	AttestationPath string
+
+	// Push are the repositories to push the attestation of the check to,
+	// named as collectors are. The attestation pushed is the one in
+	// AttestFormat, written to AttestationPath or not.
+	Push []string
 
 	// Sign signs the attestations of the check with the signer SignerSet
 	// configures.
@@ -164,13 +171,16 @@ func (o *complianceOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(
 		&o.AttestationPath, "results-path", o.AttestationPath, "path to the attestation of the check",
 	)
+	cmd.Flags().StringSliceVar(
+		&o.Push, "push", []string{}, pushFlagHelp,
+	)
 	cmd.Flags().BoolVar(
 		&o.Sign, "sign", false, "sign the attestation of the check",
 	)
 	o.SignerSet.AddFlags(cmd)
 
 	groupFlags(cmd, grpCheck, "exclude", "allow-not-evaluated", "exit-code")
-	groupFlags(cmd, grpResults, "format", "attest-results", "attest-format", "results-path")
+	groupFlags(cmd, grpResults, "format", "attest-results", "attest-format", "results-path", "push")
 	groupFlags(cmd, grpSigning, "sign")
 	groupFlagsByPrefix(cmd, grpSigning, "signing-", "sigstore-", "spiffe-")
 	registerFlagGroups(cmd, complianceFlagGroups...)
@@ -193,19 +203,17 @@ func (o *complianceOptions) Validate() error {
 			errs = append(errs, fmt.Errorf("%w, use one of %v", err, complianceFormats()))
 		}
 	}
-	if o.AttestCheck {
-		if !slices.Contains(attest.CheckFormats, o.AttestFormat) {
-			errs = append(errs, fmt.Errorf(
-				"invalid attestation format %q, use one of %v", o.AttestFormat, attest.CheckFormats,
-			))
-		}
-		if o.AttestationPath == "" {
-			errs = append(errs, errors.New("no path to write the attestation of the check to, use --results-path"))
-		}
+	if o.attests() && !slices.Contains(attest.CheckFormats, o.AttestFormat) {
+		errs = append(errs, fmt.Errorf(
+			"invalid attestation format %q, use one of %v", o.AttestFormat, attest.CheckFormats,
+		))
+	}
+	if o.AttestCheck && o.AttestationPath == "" {
+		errs = append(errs, errors.New("no path to write the attestation of the check to, use --results-path"))
 	}
 	if o.Sign {
-		if !o.AttestCheck && !o.stdoutIsAttestation() {
-			errs = append(errs, errors.New("--sign requires --attest-results or --format=vsa|svr (nothing to sign otherwise)"))
+		if !o.attests() && !o.stdoutIsAttestation() {
+			errs = append(errs, errors.New("--sign requires --attest-results, --push or --format=vsa|svr (nothing to sign otherwise)"))
 		}
 		if err := o.SignerSet.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("validating signer config: %w", err))
@@ -304,6 +312,11 @@ To keep the table and also write the attestation to a file, use
 --attest-results, with --attest-format and --results-path. Add --sign to
 sign the attestation.
 
+With --push the attestation is also stored in attestation repositories,
+named as collectors are, in the format of --attest-format:
+
+  --attest-format report --sign --push github:example/project
+
 The command exits non-zero when the subject does not meet the framework.
 `, AmpelBanner("compliance check")),
 		Use:  "check --subject SUBJECT FRAMEWORK [results...]",
@@ -372,6 +385,12 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 	if err := loadRepositoryTypes(); err != nil {
 		return nil, fmt.Errorf("loading repository collector types: %w", err)
 	}
+	// Before the check, so that it does not run to find out there is
+	// nowhere to push its attestation to.
+	push, err := newPusher(o.Push)
+	if err != nil {
+		return nil, err
+	}
 	checker, err := compliance.New(compliance.WithCollectorInits(o.Collectors...))
 	if err != nil {
 		return nil, fmt.Errorf("creating the checker: %w", err)
@@ -381,7 +400,7 @@ func (o *complianceOptions) Run(c *cobra.Command) (*compliance.Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := o.writeComplianceReport(c.OutOrStdout(), status); err != nil {
+	if err := o.writeComplianceReport(c.Context(), c.OutOrStdout(), status, push); err != nil {
 		return nil, err
 	}
 	return status, nil
@@ -407,6 +426,12 @@ func complianceFormats() []string {
 	return slices.Compact(formats)
 }
 
+// attests reports if the check is attested in AttestFormat: to write the
+// attestation to a file, to push it, or both.
+func (o *complianceOptions) attests() bool {
+	return o.AttestCheck || len(o.Push) > 0
+}
+
 // stdoutIsAttestation reports if the output format is an attestation of
 // the check and not a rendering of it.
 func (o *complianceOptions) stdoutIsAttestation() bool {
@@ -429,11 +454,14 @@ func (o *complianceOptions) attester() (*attest.ResultsAttester, error) {
 // writeComplianceReport writes the report of a check in the format of the
 // options: a table or the attestation of the check. Under the table it
 // tells of the attestations that were not read. The attestation goes to a
-// file as well when the options ask for it.
+// file as well when the options ask for it, and to the repositories of
+// push: the same attestation, made once.
 //
 // The signer, when there is one, signs both the attestation written to the
-// output and the one written to the file.
-func (o *complianceOptions) writeComplianceReport(w io.Writer, status *compliance.Status) error {
+// output and the one written to the file and pushed.
+func (o *complianceOptions) writeComplianceReport(
+	ctx context.Context, w io.Writer, status *compliance.Status, push *pusher,
+) error {
 	attester, err := o.attester()
 	if err != nil {
 		return err
@@ -456,12 +484,19 @@ func (o *complianceOptions) writeComplianceReport(w io.Writer, status *complianc
 		}
 	}
 
+	if !o.attests() {
+		return nil
+	}
+	// Rendered in full before the file is touched or anything is pushed:
+	// a refused or failed attestation leaves nothing behind.
+	var buf bytes.Buffer
+	if err := attester.AttestCheckTo(&buf, status.Report, attest.WithFormat(o.AttestFormat)); err != nil {
+		return fmt.Errorf("attesting the check: %w", err)
+	}
 	if o.AttestCheck {
-		if err := attester.AttestCheckToFile(
-			o.AttestationPath, status.Report, attest.WithFormat(o.AttestFormat),
-		); err != nil {
-			return fmt.Errorf("attesting the check: %w", err)
+		if err := os.WriteFile(o.AttestationPath, buf.Bytes(), 0o644); err != nil { //nolint:gosec // an attestation is meant to be read
+			return fmt.Errorf("writing the attestation of the check: %w", err)
 		}
 	}
-	return nil
+	return push.Push(ctx, buf.Bytes())
 }
