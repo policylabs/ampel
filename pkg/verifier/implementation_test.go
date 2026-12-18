@@ -1279,25 +1279,43 @@ func TestBlockMissingAttestationsGuidance(t *testing.T) {
 				result("sbom", papi.StatusFAIL, missing()),
 				result("scorecard", papi.StatusFAIL, missing()),
 			},
-			want: "Attestations are missing to evaluate this block. Publish, for each policy:\n" +
+			want: "Attestations are missing to evaluate this block. Publish:\n" +
 				"- sbom: an attestation about [sha1:bad63d] with one of the predicate types " +
 				"https://cyclonedx.org/bom, https://spdx.dev/Document\n" +
 				"- scorecard: an attestation about [sha1:bad63d] with the predicate type " +
 				"https://scorecard.dev/result/v0.1",
 		},
 		{
-			// A policy that passed, and one that was evaluated and failed,
-			// have nothing to publish: only the one that lacked evidence.
-			name:     "and-block-skips-evaluated-policies",
-			policies: []*papi.Policy{sbom, scorecard, tests},
+			// A policy that passed has nothing to publish, and of one with
+			// several tenets only those that lacked evidence count.
+			name:     "and-block-skips-what-passed",
+			policies: []*papi.Policy{sbom, tests},
 			results: []*papi.Result{
 				result("sbom", papi.StatusPASS, passed()),
+				result("tests", papi.StatusFAIL, passed(), missing()),
+			},
+			want: "Attestations are missing to evaluate this block. Publish:\n" +
+				"- tests: an attestation about [sha1:bad63d] with one of the predicate types " +
+				"https://example.com/common, https://example.com/second",
+		},
+		{
+			// The guidance of a block stands for that of its policies. When
+			// one of them was evaluated and failed, publishing is not all
+			// there is to do: the block gives none and theirs is read.
+			name:     "and-block-with-an-evaluated-failure",
+			policies: []*papi.Policy{scorecard, tests},
+			results: []*papi.Result{
 				result("scorecard", papi.StatusFAIL, failed()),
 				result("tests", papi.StatusFAIL, passed(), missing()),
 			},
-			want: "Attestations are missing to evaluate this block. Publish, for each policy:\n" +
-				"- tests: an attestation about [sha1:bad63d] with one of the predicate types " +
-				"https://example.com/common, https://example.com/second",
+			want: "",
+		},
+		{
+			// The same when it is a tenet of the policy that lacked evidence
+			name:     "policy-with-missing-and-failed-tenets",
+			policies: []*papi.Policy{tests},
+			results:  []*papi.Result{result("tests", papi.StatusFAIL, failed(), missing())},
+			want:     "",
 		},
 		{
 			name:     "or-block-any-one-is-enough",
@@ -1336,6 +1354,125 @@ func TestBlockMissingAttestationsGuidance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, tc.want, blockMissingAttestationsGuidance(tc.mode, tc.policies, tc.results))
+		})
+	}
+}
+
+func TestGroupMissingAttestationsGuidance(t *testing.T) {
+	t.Parallel()
+
+	subject := &gointoto.ResourceDescriptor{
+		Digest: map[string]string{"sha1": "bad63d0000000000000000000000000000000000"},
+	}
+	missing := &papi.EvalResult{
+		Status: papi.StatusFAIL, Error: &papi.Error{Message: papi.MessageMissingAttestations},
+	}
+	failed := &papi.EvalResult{
+		Status: papi.StatusFAIL, Error: &papi.Error{Message: "the check did not hold", Guidance: "fix it"},
+	}
+	policy := func(id string, types ...string) *papi.Policy {
+		return &papi.Policy{Id: id, Tenets: []*papi.Tenet{{Predicates: &papi.PredicateSpec{Types: types}}}}
+	}
+	result := func(id, status string, evals ...*papi.EvalResult) *papi.Result {
+		return &papi.Result{Status: status, Policy: &papi.PolicyRef{Id: id}, Subject: subject, EvalResults: evals}
+	}
+	block := func(mode string, policies ...*papi.Policy) *papi.PolicyBlock {
+		return &papi.PolicyBlock{Meta: &papi.PolicyBlockMeta{AssertMode: mode}, Policies: policies}
+	}
+	blockResult := func(status string, results ...*papi.Result) *papi.BlockEvalResult {
+		return &papi.BlockEvalResult{Status: status, Results: results}
+	}
+
+	vex := policy("vex", "https://openvex.dev/ns")
+	grype := policy("grype", "https://example.com/grype")
+	trivy := policy("trivy", "https://example.com/trivy")
+
+	const (
+		vexLine   = "vex: an attestation about [sha1:bad63d] with the predicate type https://openvex.dev/ns"
+		grypeLine = "grype: an attestation about [sha1:bad63d] with the predicate type https://example.com/grype"
+		trivyLine = "trivy: an attestation about [sha1:bad63d] with the predicate type https://example.com/trivy"
+		allHeader = "Attestations are missing to evaluate this group. Publish:"
+		anyHeader = "No attestations were found to evaluate any of the checks of this group, " +
+			"and one that passes is enough. Publish, for any one of them:"
+	)
+
+	for _, tc := range []struct {
+		name    string
+		mode    string
+		blocks  []*papi.PolicyBlock
+		results []*papi.BlockEvalResult
+		want    string
+	}{
+		{
+			// Three blocks of one policy, any of which is enough
+			name:   "or-group-of-single-policy-blocks",
+			mode:   assertModeOR,
+			blocks: []*papi.PolicyBlock{block("", vex), block("", grype), block("", trivy)},
+			results: []*papi.BlockEvalResult{
+				blockResult(papi.StatusFAIL, result("vex", papi.StatusFAIL, missing)),
+				blockResult(papi.StatusFAIL, result("grype", papi.StatusFAIL, missing)),
+				blockResult(papi.StatusFAIL, result("trivy", papi.StatusFAIL, missing)),
+			},
+			want: anyHeader + "\n- " + vexLine + "\n- " + grypeLine + "\n- " + trivyLine,
+		},
+		{
+			// Every block is needed, and one passed: only the rest is told
+			name:   "and-group-lists-what-is-needed",
+			blocks: []*papi.PolicyBlock{block("", vex), block("", grype), block("", trivy)},
+			results: []*papi.BlockEvalResult{
+				blockResult(papi.StatusFAIL, result("vex", papi.StatusFAIL, missing)),
+				blockResult(papi.StatusPASS, result("grype", papi.StatusPASS)),
+				blockResult(papi.StatusFAIL, result("trivy", papi.StatusFAIL, missing)),
+			},
+			want: allHeader + "\n- " + vexLine + "\n- " + trivyLine,
+		},
+		{
+			// A block with a choice of policies keeps it under the group
+			name:   "and-group-with-an-or-block",
+			blocks: []*papi.PolicyBlock{block("", vex), block(assertModeOR, grype, trivy)},
+			results: []*papi.BlockEvalResult{
+				blockResult(papi.StatusFAIL, result("vex", papi.StatusFAIL, missing)),
+				blockResult(
+					papi.StatusFAIL, result("grype", papi.StatusFAIL, missing), result("trivy", papi.StatusFAIL, missing),
+				),
+			},
+			want: allHeader + "\n- " + vexLine + "\n- any one of:\n  - " + grypeLine + "\n  - " + trivyLine,
+		},
+		{
+			// Under a choice of blocks, one that needs all its policies
+			// keeps them together
+			name:   "or-group-with-an-and-block",
+			mode:   assertModeOR,
+			blocks: []*papi.PolicyBlock{block("", vex), block("", grype, trivy)},
+			results: []*papi.BlockEvalResult{
+				blockResult(papi.StatusFAIL, result("vex", papi.StatusFAIL, missing)),
+				blockResult(
+					papi.StatusFAIL, result("grype", papi.StatusFAIL, missing), result("trivy", papi.StatusFAIL, missing),
+				),
+			},
+			want: anyHeader + "\n- " + vexLine + "\n- all of:\n  - " + grypeLine + "\n  - " + trivyLine,
+		},
+		{
+			// Something was evaluated and failed: the group gives none and
+			// the guidance of the blocks and policies is read
+			name:   "group-with-an-evaluated-failure",
+			blocks: []*papi.PolicyBlock{block("", vex), block("", grype)},
+			results: []*papi.BlockEvalResult{
+				blockResult(papi.StatusFAIL, result("vex", papi.StatusFAIL, missing)),
+				blockResult(papi.StatusFAIL, result("grype", papi.StatusFAIL, failed)),
+			},
+			want: "",
+		},
+		{
+			name:    "nothing-failed",
+			blocks:  []*papi.PolicyBlock{block("", vex)},
+			results: []*papi.BlockEvalResult{blockResult(papi.StatusPASS, result("vex", papi.StatusPASS))},
+			want:    "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, groupMissingAttestationsGuidance(tc.mode, tc.blocks, tc.results))
 		})
 	}
 }
