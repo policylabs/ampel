@@ -1476,3 +1476,43 @@ func TestGroupMissingAttestationsGuidance(t *testing.T) {
 		})
 	}
 }
+
+func TestMissingChainLinkGuidance(t *testing.T) {
+	t.Parallel()
+
+	commit := &gointoto.ResourceDescriptor{
+		Digest: map[string]string{"sha1": "bad63d0000000000000000000000000000000000"},
+	}
+	for _, tc := range []struct {
+		name    string
+		subject attestation.Subject
+		ptype   attestation.PredicateType
+		want    string
+	}{
+		{
+			name:    "names-the-type-and-the-subject",
+			subject: commit,
+			ptype:   "https://example.com/source-provenance/v1",
+			want: "The policy reads what it checks from an attestation about [sha1:bad63d], and none was found. " +
+				"Publish an attestation about it with the predicate type https://example.com/source-provenance/v1",
+		},
+		{
+			name:    "no-subject-digest",
+			subject: &gointoto.ResourceDescriptor{},
+			ptype:   "https://example.com/source-provenance/v1",
+			want: "The policy reads what it checks from an attestation about the subject, and none was found. " +
+				"Publish an attestation about it with the predicate type https://example.com/source-provenance/v1",
+		},
+		{
+			name:    "link-with-no-type",
+			subject: commit,
+			want: "The policy reads what it checks from an attestation about [sha1:bad63d], and none was found. " +
+				"Publish the attestation its subject chain reads.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, missingChainLinkGuidance(tc.subject, tc.ptype))
+		})
+	}
+}

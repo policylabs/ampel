@@ -1041,7 +1041,7 @@ type missingEvidence struct {
 func (m *missingEvidence) String() string {
 	about := m.subject
 	if about == "" {
-		about = "the subject"
+		about = unnamedSubject
 	}
 	kind := "the predicate type"
 	if len(m.types) > 1 {
@@ -1214,6 +1214,32 @@ func groupMissingAttestationsGuidance(assertMode string, blocks []*papi.PolicyBl
 	return b.String()
 }
 
+// unnamedSubject stands for a subject that has nothing to name it by.
+const unnamedSubject = "the subject"
+
+// missingChainLinkGuidance says what to publish when a link of a subject
+// chain cannot be followed: the policy is about something else than the
+// subject it was given, the repository of a commit for one, and it gets to
+// it by reading an attestation about the subject. With none found nothing
+// of the policy is evaluated. The guidance names the predicate type the
+// link reads and the subject it was looked up for.
+func missingChainLinkGuidance(subject attestation.Subject, predicateType attestation.PredicateType) string {
+	about := strings.TrimSpace(subjectToString(subject))
+	if about == "" {
+		about = unnamedSubject
+	}
+	if predicateType == "" {
+		return fmt.Sprintf(
+			"The policy reads what it checks from an attestation about %s, and none was found. "+
+				"Publish the attestation its subject chain reads.", about,
+		)
+	}
+	return fmt.Sprintf(
+		"The policy reads what it checks from an attestation about %s, and none was found. "+
+			"Publish an attestation about it with the predicate type %s", about, predicateType,
+	)
+}
+
 // missingAttestationsGuidance says what to publish for a tenet that was not
 // evaluated because no attestation it reads was found for the subject: the
 // predicate types the tenet takes, any one of which lets it be evaluated.
@@ -1227,7 +1253,7 @@ func missingAttestationsGuidance(subject attestation.Subject, types []attestatio
 
 	about := strings.TrimSpace(subjectToString(subject))
 	if about == "" {
-		about = "the subject"
+		about = unnamedSubject
 	}
 
 	switch len(names) {

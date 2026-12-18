@@ -902,7 +902,7 @@ func (di *defaultIplementation) evaluateChain(
 		if len(lattestation) == 0 {
 			return nil, nil, true, PolicyError{
 				error:    fmt.Errorf("no matching attestations to read the chained subject #%d", i),
-				Guidance: "make sure the collector has access to attestations to satisfy the subject chain as defined in the policy.",
+				Guidance: missingChainLinkGuidance(subject, attestation.PredicateType(link.GetPredicate().GetType())),
 			}
 		}
 
