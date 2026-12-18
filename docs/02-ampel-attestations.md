@@ -191,16 +191,37 @@ downstream policies — verifying once and asserting many times.
 
 ### Output Paths
 
-Result attestations can be produced through two channels:
+Result attestations can be produced through three channels:
 
 - `--attest-results` writes the attestation to a file. The path is
   controlled with `--results-path` (defaults to `results.intoto.json`)
   and the format with `--attest-format`.
 - `--format=attestation|vsa|svr` writes the attestation to standard
   output in place of the default human-friendly view.
+- `--push` stores the attestation in an attestation repository, in the
+  format of `--attest-format`. With `--attest-results` too, what is pushed
+  is the attestation written to the file.
 
-The two channels are independent and can be combined: a single run can
+The channels are independent and can be combined: a single run can
 write a VSA to stdout and an ampel-format attestation to a file.
+
+#### Pushing the Attestation
+
+`--push` takes the same repository strings as `--collector`, and can be
+repeated. It takes the repositories that can store attestations, among
+them the GitHub attestation store (`github:org/repo`), the notes of a git
+commit (`note:` and a VCS locator with the commit), the assets of a GitHub
+release (`release:`) and an OCI registry (`oci:`):
+
+```
+ampel verify ... --sign --push github:example/project
+```
+
+A location that is not known, or that names a repository that only reads,
+is refused before anything is evaluated. When there are several, one that
+fails does not keep the attestation from the others; the command then
+fails and names it. Each repository has its own requirements: the GitHub
+attestation store, for one, only takes attestations signed with sigstore.
 
 ### Result Attestation Formats
 

@@ -489,6 +489,106 @@ func TestComplianceAttestCheck(t *testing.T) {
 	})
 }
 
+// The attestation of a check is pushed to repositories that store
+// attestations: the one written to the file, when there is one.
+func TestCompliancePush(t *testing.T) {
+	t.Parallel()
+	storers := registerTestStorers(t, "pushcheck", nil)
+	passed := map[string]string{"01": papi.StatusPASS, "02": papi.StatusPASS}
+	newOpts := func(t *testing.T, name string) *complianceOptions {
+		t.Helper()
+		opts := newComplianceOptions()
+		opts.Framework = complianceFramework
+		opts.Subject = "sha256:" + complianceDigest
+		opts.ResultFiles = []string{complianceResults(t, passed)}
+		opts.AttestFormat = "report"
+		opts.Push = []string{"pushcheck:" + name}
+		return opts
+	}
+	run := func(t *testing.T, opts *complianceOptions) error {
+		t.Helper()
+		require.NoError(t, opts.Validate())
+		c := &cobra.Command{}
+		c.SetOut(&bytes.Buffer{})
+		c.SetContext(t.Context())
+		_, err := opts.Run(c)
+		return err
+	}
+	const reportType = "https://policylabs.dev/compliance/report/v0"
+
+	// Pushing attests the check, with no file asked for
+	t.Run("no-file", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, "no-file")
+		opts.AttestationPath = filepath.Join(t.TempDir(), "check.intoto.json")
+		require.NoError(t, run(t, opts))
+
+		stored := storers("no-file").envelopes()
+		require.Len(t, stored, 1)
+		require.Equal(t, reportType, string(stored[0].GetStatement().GetPredicateType()))
+		require.NoFileExists(t, opts.AttestationPath)
+	})
+
+	t.Run("file-too", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, "file-too")
+		opts.AttestCheck = true
+		opts.AttestationPath = filepath.Join(t.TempDir(), "check.intoto.json")
+		require.NoError(t, run(t, opts))
+
+		require.Len(t, storers("file-too").envelopes(), 1)
+		data, err := os.ReadFile(opts.AttestationPath)
+		require.NoError(t, err)
+		require.Contains(t, string(data), reportType)
+	})
+
+	// What is pushed is signed when the check is
+	t.Run("signed", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, "signed")
+		opts.Sign = true
+		opts.SignerSet.Keys.PrivateKeyPaths = []string{compliancePrivateKey(t)}
+		require.NoError(t, run(t, opts))
+
+		stored := storers("signed").envelopes()
+		require.Len(t, stored, 1)
+		require.NotEmpty(t, stored[0].GetSignatures())
+	})
+
+	// A location that cannot be pushed to is refused before the check
+	t.Run("bad-location", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, "unused")
+		opts.Push = []string{"nosuchtype:somewhere"}
+		require.ErrorContains(t, run(t, opts), "push location")
+	})
+
+	t.Run("sign-needs-something-to-sign", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, "unused")
+		opts.Push = nil
+		opts.Sign = true
+		require.ErrorContains(t, opts.Validate(), "--sign requires")
+		opts.Push = []string{"pushcheck:unused"}
+		require.NotContains(t, errString(opts.Validate()), "--sign requires")
+	})
+
+	t.Run("format-is-checked", func(t *testing.T) {
+		t.Parallel()
+		opts := newOpts(t, "unused")
+		opts.AttestFormat = "nope"
+		require.ErrorContains(t, opts.Validate(), "invalid attestation format")
+	})
+}
+
+// errString returns the message of an error, empty when there is none.
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 // compliancePrivateKey writes a private key to sign with and returns its
 // path.
 func compliancePrivateKey(t *testing.T) string {
