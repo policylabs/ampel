@@ -30,7 +30,7 @@ require (
 require (
 	github.com/carabiner-dev/model-signing v0.2.0
 	github.com/charmbracelet/glamour v1.0.1
-	github.com/policylabs/compliance v0.1.2-0.20261218070021-4d1f14cdd0ea
+	github.com/policylabs/compliance v0.1.2-0.20261218214942-e9ec01463880
 )
 
 require (
@@ -239,8 +239,8 @@ require (
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af
 	github.com/policylabs/collector v0.5.1-0.20261218040622-bd32a0b07465
-	github.com/policylabs/policy v0.7.1-0.20261215024234-a6b041345eaa
-	github.com/policylabs/predicates v0.6.2
+	github.com/policylabs/policy v0.7.1-0.20261218211952-512633326f8c
+	github.com/policylabs/predicates v0.6.3-0.20261218212752-bb7d0e511116
 	github.com/policylabs/signer v0.8.0
 	github.com/regclient/regclient v0.12.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect

@@ -1006,6 +1006,10 @@ func TestVerifySubjectErrOnMissingAttestations(t *testing.T) {
 			require.NotNil(t, result.EvalResults[0].GetError())
 			require.Equal(t, ErrMissingAttestations.Error(), result.EvalResults[0].GetError().GetMessage())
 			require.True(t, result.EvalResults[0].MissingAttestations(), "readers of the result can tell")
+			require.Contains(
+				t, result.EvalResults[0].GetError().GetGuidance(), "https://example.com/predicate",
+				"the guidance names the type to publish",
+			)
 		})
 	}
 }
@@ -1165,4 +1169,173 @@ func TestEvaluateChainKeepsHopPredicates(t *testing.T) {
 	require.Equal(t, "856314ba21181a746186c24f1647d06e45048964", hops[0].Record.GetDestination().GetDigest()["sha1"])
 	require.Equal(t, hops[0].Record.GetDestination().GetDigest(), hops[1].Record.GetSource().GetDigest())
 	require.Equal(t, []*papi.ChainedSubject{hops[0].Record, hops[1].Record}, evalcontext.Record(hops))
+}
+
+func TestMissingAttestationsGuidance(t *testing.T) {
+	t.Parallel()
+
+	subject := &gointoto.ResourceDescriptor{
+		Digest: map[string]string{"sha1": "bad63d0000000000000000000000000000000000"},
+	}
+
+	for _, tc := range []struct {
+		name    string
+		subject attestation.Subject
+		types   []attestation.PredicateType
+		want    string
+	}{
+		{
+			name:    "one-type",
+			subject: subject,
+			types:   []attestation.PredicateType{"https://spdx.dev/Document"},
+			want: "No attestation of the type this check reads was found for [sha1:bad63d]. " +
+				"Publish an attestation about it with the predicate type https://spdx.dev/Document",
+		},
+		{
+			// The types come from a map: they are listed in order whatever
+			// the order they are given in.
+			name:    "several-types-sorted",
+			subject: subject,
+			types: []attestation.PredicateType{
+				"https://spdx.dev/Document", "https://cyclonedx.org/bom", "https://spdx.dev/Document/v3",
+			},
+			want: "No attestation of a type this check reads was found for [sha1:bad63d]. " +
+				"Publish an attestation about it with one of these predicate types: " +
+				"https://cyclonedx.org/bom, https://spdx.dev/Document, https://spdx.dev/Document/v3",
+		},
+		{
+			name:    "subject-with-nothing-to-show",
+			subject: &gointoto.ResourceDescriptor{},
+			types:   []attestation.PredicateType{"https://spdx.dev/Document"},
+			want: "No attestation of the type this check reads was found for the subject. " +
+				"Publish an attestation about it with the predicate type https://spdx.dev/Document",
+		},
+		{
+			name:    "no-types",
+			subject: subject,
+			want:    "No attestation to evaluate the policy was found for [sha1:bad63d].",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, missingAttestationsGuidance(tc.subject, tc.types))
+		})
+	}
+}
+
+func TestBlockMissingAttestationsGuidance(t *testing.T) {
+	t.Parallel()
+
+	subject := &gointoto.ResourceDescriptor{
+		Digest: map[string]string{"sha1": "bad63d0000000000000000000000000000000000"},
+	}
+	missing := func() *papi.EvalResult {
+		return &papi.EvalResult{
+			Status: papi.StatusFAIL,
+			Error:  &papi.Error{Message: papi.MessageMissingAttestations},
+		}
+	}
+	failed := func() *papi.EvalResult {
+		return &papi.EvalResult{
+			Status: papi.StatusFAIL,
+			Error:  &papi.Error{Message: "the check did not hold", Guidance: "fix it"},
+		}
+	}
+	passed := func() *papi.EvalResult { return &papi.EvalResult{Status: papi.StatusPASS} }
+	result := func(id, status string, evals ...*papi.EvalResult) *papi.Result {
+		return &papi.Result{
+			Status: status, Policy: &papi.PolicyRef{Id: id}, Subject: subject, EvalResults: evals,
+		}
+	}
+	tenet := func(types ...string) *papi.Tenet {
+		return &papi.Tenet{Predicates: &papi.PredicateSpec{Types: types}}
+	}
+
+	sbom := &papi.Policy{Id: "sbom", Tenets: []*papi.Tenet{
+		tenet("https://spdx.dev/Document", "https://cyclonedx.org/bom"),
+	}}
+	scorecard := &papi.Policy{Id: "scorecard", Tenets: []*papi.Tenet{
+		tenet("https://scorecard.dev/result/v0.1"),
+	}}
+	// A policy that sets a type for all its tenets, and two tenets of which
+	// only the second lacked its attestations.
+	tests := &papi.Policy{
+		Id:         "tests",
+		Predicates: &papi.PredicateSpec{Types: []string{"https://example.com/common"}},
+		Tenets:     []*papi.Tenet{tenet("https://example.com/first"), tenet("https://example.com/second")},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		mode     string
+		policies []*papi.Policy
+		results  []*papi.Result
+		want     string
+	}{
+		{
+			name:     "and-block-lists-each-policy",
+			policies: []*papi.Policy{sbom, scorecard},
+			results: []*papi.Result{
+				result("sbom", papi.StatusFAIL, missing()),
+				result("scorecard", papi.StatusFAIL, missing()),
+			},
+			want: "Attestations are missing to evaluate this block. Publish, for each policy:\n" +
+				"- sbom: an attestation about [sha1:bad63d] with one of the predicate types " +
+				"https://cyclonedx.org/bom, https://spdx.dev/Document\n" +
+				"- scorecard: an attestation about [sha1:bad63d] with the predicate type " +
+				"https://scorecard.dev/result/v0.1",
+		},
+		{
+			// A policy that passed, and one that was evaluated and failed,
+			// have nothing to publish: only the one that lacked evidence.
+			name:     "and-block-skips-evaluated-policies",
+			policies: []*papi.Policy{sbom, scorecard, tests},
+			results: []*papi.Result{
+				result("sbom", papi.StatusPASS, passed()),
+				result("scorecard", papi.StatusFAIL, failed()),
+				result("tests", papi.StatusFAIL, passed(), missing()),
+			},
+			want: "Attestations are missing to evaluate this block. Publish, for each policy:\n" +
+				"- tests: an attestation about [sha1:bad63d] with one of the predicate types " +
+				"https://example.com/common, https://example.com/second",
+		},
+		{
+			name:     "or-block-any-one-is-enough",
+			mode:     assertModeOR,
+			policies: []*papi.Policy{sbom, scorecard},
+			results: []*papi.Result{
+				result("sbom", papi.StatusFAIL, missing()),
+				result("scorecard", papi.StatusFAIL, missing()),
+			},
+			want: "No attestations were found to evaluate any policy of this block, and one that passes is enough. " +
+				"Publish, for any one of them:\n" +
+				"- sbom: an attestation about [sha1:bad63d] with one of the predicate types " +
+				"https://cyclonedx.org/bom, https://spdx.dev/Document\n" +
+				"- scorecard: an attestation about [sha1:bad63d] with the predicate type " +
+				"https://scorecard.dev/result/v0.1",
+		},
+		{
+			// In an OR block, a policy that was evaluated and failed has its
+			// own guidance: publishing more would not be the whole story.
+			name:     "or-block-with-an-evaluated-failure",
+			mode:     assertModeOR,
+			policies: []*papi.Policy{sbom, scorecard},
+			results: []*papi.Result{
+				result("sbom", papi.StatusFAIL, missing()),
+				result("scorecard", papi.StatusFAIL, failed()),
+			},
+			want: "",
+		},
+		{
+			name:     "nothing-missing",
+			policies: []*papi.Policy{scorecard},
+			results:  []*papi.Result{result("scorecard", papi.StatusFAIL, failed())},
+			want:     "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, blockMissingAttestationsGuidance(tc.mode, tc.policies, tc.results))
+		})
+	}
 }
