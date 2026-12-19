@@ -864,45 +864,64 @@ func (di *defaultIplementation) evaluateChain(
 
 	// Cycle all links and eval
 	for i, link := range chainLinks {
-		var lattestation []attestation.Envelope
-		logrus.Debugf(" Link needs %s", link.GetPredicate().GetType())
-
 		// Apply gitCommit<->sha1 normalization to the subject before matching
 		// This ensures evidence chains work with both sha1: and gitCommit: digest types
 		normalizedSubject := normalizeSubjectDigests(subject, opts.GitCommitShaHack)
 
-		// Build an attestation query for the type we need but filter
-		// the attestations to only the current computed subject.
-		q := attestation.NewQuery().WithFilter(
-			&filters.PredicateTypeMatcher{
-				PredicateTypes: map[attestation.PredicateType]struct{}{
-					attestation.PredicateType(link.GetPredicate().GetType()): {},
+		// The link is read from the first of its sources that has an
+		// attestation about the subject: its own, then its alternatives in
+		// the order they are written. Only the lack of attestations moves
+		// on to the next. One that is found is the one the link reads, and
+		// when its signature or its signer is not good the link fails: an
+		// alternative is not a way around evidence that does not verify.
+		var lattestation []attestation.Envelope
+		var source *papi.ChainedPredicate
+		sources := chainLinkSources(link)
+		for _, candidate := range sources {
+			logrus.Debugf(" Link needs %s", candidate.GetType())
+
+			// Build an attestation query for the type we need but filter
+			// the attestations to only the current computed subject.
+			q := attestation.NewQuery().WithFilter(
+				&filters.PredicateTypeMatcher{
+					PredicateTypes: map[attestation.PredicateType]struct{}{
+						attestation.PredicateType(candidate.GetType()): {},
+					},
 				},
-			},
-			// TODO(puerco): Filter on the whole subject (not just hashes).
-			&filters.SubjectHashMatcher{
-				HashSets: []map[string]string{normalizedSubject.GetDigest()},
-			},
-		)
-
-		lattestation = q.Run(attestations)
-
-		// Only fetch more attestations from the configured sources if we need more:
-		if len(lattestation) == 0 && agent != nil {
-			moreatts, err := agent.FetchAttestationsBySubject(
-				ctx, []attestation.Subject{normalizedSubject}, collector.WithQuery(q),
-				collector.WithKeepContent(opts.EmbedEvidence),
+				// TODO(puerco): Filter on the whole subject (not just hashes).
+				&filters.SubjectHashMatcher{
+					HashSets: []map[string]string{normalizedSubject.GetDigest()},
+				},
 			)
-			if err != nil {
-				return nil, nil, false, fmt.Errorf("collecting attestations: %w", err)
+
+			lattestation = q.Run(attestations)
+
+			// Only fetch more attestations from the configured sources if we need more:
+			if len(lattestation) == 0 && agent != nil {
+				moreatts, err := agent.FetchAttestationsBySubject(
+					ctx, []attestation.Subject{normalizedSubject}, collector.WithQuery(q),
+					collector.WithKeepContent(opts.EmbedEvidence),
+				)
+				if err != nil {
+					return nil, nil, false, fmt.Errorf("collecting attestations: %w", err)
+				}
+				lattestation = append(lattestation, moreatts...)
 			}
-			lattestation = append(lattestation, moreatts...)
+
+			if len(lattestation) > 0 {
+				source = candidate
+				break
+			}
 		}
 
 		if len(lattestation) == 0 {
+			types := make([]attestation.PredicateType, 0, len(sources))
+			for _, candidate := range sources {
+				types = append(types, attestation.PredicateType(candidate.GetType()))
+			}
 			return nil, nil, true, PolicyError{
 				error:    fmt.Errorf("no matching attestations to read the chained subject #%d", i),
-				Guidance: missingChainLinkGuidance(subject, attestation.PredicateType(link.GetPredicate().GetType())),
+				Guidance: missingChainLinkGuidance(subject, types...),
 			}
 		}
 
@@ -926,8 +945,8 @@ func (di *defaultIplementation) evaluateChain(
 		// defined in the policy if the link does not have its own. Probably this
 		// should have a better default.
 		chainIdentities := globalIdentities
-		if link.GetPredicate().GetIdentities() != nil {
-			chainIdentities = link.GetPredicate().GetIdentities()
+		if source.GetIdentities() != nil {
+			chainIdentities = source.GetIdentities()
 		}
 		// Resolve any from_context bindings so the feature also reaches
 		// chained-predicate identities and fails closed on a missing value.
@@ -950,7 +969,7 @@ func (di *defaultIplementation) evaluateChain(
 		}
 
 		// TODO: Mueve a metodos en policy.go
-		classString := link.GetPredicate().GetRuntime()
+		classString := source.GetRuntime()
 		if classString == "" {
 			classString = defaultEvalClass
 		}
@@ -977,7 +996,7 @@ func (di *defaultIplementation) evaluateChain(
 
 		// Execute the selector
 		subjectsList, err = evaluators[key].ExecChainedSelector(
-			ctx, &opts.EvaluatorOptions, link.GetPredicate(),
+			ctx, &opts.EvaluatorOptions, source,
 			lattestation[0].GetStatement().GetPredicate(),
 		)
 		if err != nil {
@@ -1023,6 +1042,19 @@ func (di *defaultIplementation) evaluateChain(
 		subject = subjectsList[0]
 	}
 	return subjectsList, chain, false, nil
+}
+
+// chainLinkSources returns what a link of a subject chain can be read
+// from, in the order it is tried: the link's own predicate and then those
+// of its alternatives.
+func chainLinkSources(link *papi.ChainLink) []*papi.ChainedPredicate {
+	sources := []*papi.ChainedPredicate{link.GetPredicate()}
+	for _, alt := range link.GetAlternatives() {
+		if alt.GetPredicate() != nil {
+			sources = append(sources, alt.GetPredicate())
+		}
+	}
+	return sources
 }
 
 // SelectChainedSubject returns a new subkect from an ingested attestatom

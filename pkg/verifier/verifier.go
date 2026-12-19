@@ -1227,23 +1227,34 @@ const unnamedSubject = "the subject"
 // chain cannot be followed: the policy is about something else than the
 // subject it was given, the repository of a commit for one, and it gets to
 // it by reading an attestation about the subject. With none found nothing
-// of the policy is evaluated. The guidance names the predicate type the
-// link reads and the subject it was looked up for.
-func missingChainLinkGuidance(subject attestation.Subject, predicateType attestation.PredicateType) string {
+// of the policy is evaluated. The guidance names the subject the
+// attestation was looked up for and the predicate types the link reads:
+// its own and those of its alternatives, any one of which lets the chain
+// be followed. They are named in the order the link tries them, which is
+// the order the policy prefers them in.
+func missingChainLinkGuidance(subject attestation.Subject, predicateTypes ...attestation.PredicateType) string {
 	about := strings.TrimSpace(subjectToString(subject))
 	if about == "" {
 		about = unnamedSubject
 	}
-	if predicateType == "" {
+	names := make([]string, 0, len(predicateTypes))
+	for _, t := range predicateTypes {
+		if t != "" && !slices.Contains(names, string(t)) {
+			names = append(names, string(t))
+		}
+	}
+	const none = "The policy reads what it checks from an attestation about %s, and none was found. "
+	switch len(names) {
+	case 0:
+		return fmt.Sprintf(none+"Publish the attestation its subject chain reads.", about)
+	case 1:
+		return fmt.Sprintf(none+"Publish an attestation about it with the predicate type %s", about, names[0])
+	default:
 		return fmt.Sprintf(
-			"The policy reads what it checks from an attestation about %s, and none was found. "+
-				"Publish the attestation its subject chain reads.", about,
+			none+"Publish an attestation about it with one of these predicate types: %s",
+			about, strings.Join(names, ", "),
 		)
 	}
-	return fmt.Sprintf(
-		"The policy reads what it checks from an attestation about %s, and none was found. "+
-			"Publish an attestation about it with the predicate type %s", about, predicateType,
-	)
 }
 
 // missingAttestationsGuidance says what to publish for a tenet that was not

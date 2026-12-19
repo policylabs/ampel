@@ -226,3 +226,138 @@ func TestChainHopAdmission(t *testing.T) {
 		})
 	}
 }
+
+// A link is read from the first of its sources with an attestation about
+// the subject: its own, then its alternatives in order.
+func TestEvaluateChainAlternatives(t *testing.T) {
+	t.Parallel()
+	di := &defaultIplementation{}
+	factory := evaluator.Factory{}
+	def, err := factory.Get(&eoptions.Default, DefaultVerificationOptions.DefaultEvaluator)
+	require.NoError(t, err)
+	evaluators := map[class.Class]evaluator.Evaluator{
+		defaultEvaluatorClass: def,
+		DefaultVerificationOptions.DefaultEvaluator.BaseClass(): def,
+	}
+	subject := &gointoto.ResourceDescriptor{
+		Name:   "test",
+		Digest: map[string]string{"sha256": "851074691728c479a4c83628de8310eaca792cc7"},
+	}
+
+	const (
+		spdx      = "https://spdx.dev/Document"
+		missing   = "https://example.com/not-published/v1"
+		missing2  = "https://example.com/not-published/v2"
+		fromOwn   = "1111111111111111111111111111111111111111"
+		fromFirst = "2222222222222222222222222222222222222222"
+		fromLast  = "3333333333333333333333333333333333333333"
+	)
+	source := func(ptype, sha string, ids ...*sapi.Identity) *papi.ChainedPredicate {
+		return &papi.ChainedPredicate{Type: ptype, Selector: "'sha1:" + sha + "'", Identities: ids}
+	}
+	link := func(own *papi.ChainedPredicate, alts ...*papi.ChainedPredicate) []*papi.ChainLink {
+		l := &papi.ChainLink{Source: &papi.ChainLink_Predicate{Predicate: own}}
+		for _, alt := range alts {
+			l.Alternatives = append(l.Alternatives, &papi.ChainSource{
+				Source: &papi.ChainSource_Predicate{Predicate: alt},
+			})
+		}
+		return []*papi.ChainLink{l}
+	}
+	stranger := &sapi.Identity{Sigstore: &sapi.IdentitySigstore{
+		Issuer: "https://example.com", Identity: "mallory@example.com",
+	}}
+
+	for _, tc := range []struct {
+		name  string
+		links []*papi.ChainLink
+		// want is the sha1 the chain gets to, empty when it fails.
+		want string
+		// errMsg and guidance are those of the failure.
+		errMsg   string
+		guidance string
+	}{
+		{
+			name:  "own-source-found",
+			links: link(source(spdx, fromOwn), source(spdx, fromFirst)),
+			want:  fromOwn,
+		},
+		{
+			name:  "falls-to-the-alternative",
+			links: link(source(missing, fromOwn), source(spdx, fromFirst)),
+			want:  fromFirst,
+		},
+		{
+			name:  "first-alternative-found-wins",
+			links: link(source(missing, fromOwn), source(spdx, fromFirst), source(spdx, fromLast)),
+			want:  fromFirst,
+		},
+		{
+			name:  "skips-alternatives-with-nothing",
+			links: link(source(missing, fromOwn), source(missing2, fromFirst), source(spdx, fromLast)),
+			want:  fromLast,
+		},
+		{
+			// An alternative with no source is not one
+			name: "alternative-with-no-source",
+			links: []*papi.ChainLink{{
+				Source:       &papi.ChainLink_Predicate{Predicate: source(missing, fromOwn)},
+				Alternatives: []*papi.ChainSource{{}, {Source: &papi.ChainSource_Predicate{Predicate: source(spdx, fromLast)}}},
+			}},
+			want: fromLast,
+		},
+		{
+			name:   "nothing-found-names-every-type",
+			links:  link(source(missing, fromOwn), source(missing2, fromFirst)),
+			errMsg: "no matching attestations to read the chained subject #0",
+			guidance: "The policy reads what it checks from an attestation about test [sha256:851074], and none was found. " +
+				"Publish an attestation about it with one of these predicate types: " + missing + ", " + missing2,
+		},
+		{
+			// What is found is what the link reads: an attestation that
+			// is not from who the source asks fails the link, with an
+			// alternative that would have passed right after it.
+			name:   "found-with-the-wrong-signer-fails",
+			links:  link(source(spdx, fromOwn, stranger), source(spdx, fromFirst)),
+			errMsg: "unable to validate chained attestation identity",
+		},
+		{
+			// The identities checked are those of the source read
+			name:   "alternative-with-the-wrong-signer-fails",
+			links:  link(source(missing, fromOwn), source(spdx, fromFirst, stranger)),
+			errMsg: "unable to validate chained attestation identity",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts := DefaultVerificationOptions
+			opts.AttestationFiles = []string{"testdata/wtf-frontend.spdx.json"}
+			// The fixture is unsigned: admit it as explicitly passed evidence.
+			opts.AdmitUnverified = true
+			attestations, err := di.ParseAttestations(t.Context(), &opts, subject)
+			require.NoError(t, err)
+
+			subjects, hops, failed, err := di.evaluateChain(
+				withExplicitEvidence(t.Context(), attestations), &opts, evaluators, nil,
+				tc.links, nil, subject, attestations, []*sapi.Identity{}, "",
+			)
+			if tc.want == "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				require.True(t, failed, "a link that cannot be read is a policy failure")
+				require.Empty(t, subjects)
+				if tc.guidance != "" {
+					var pe PolicyError
+					require.ErrorAs(t, err, &pe)
+					require.Equal(t, tc.guidance, pe.Guidance)
+				}
+				return
+			}
+			require.NoError(t, err)
+			require.False(t, failed)
+			require.Len(t, subjects, 1)
+			require.Equal(t, tc.want, subjects[0].GetDigest()["sha1"])
+			require.Len(t, hops, 1)
+			require.Equal(t, spdx, hops[0].Record.GetLink().GetType())
+		})
+	}
+}
