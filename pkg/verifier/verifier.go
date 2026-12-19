@@ -101,6 +101,12 @@ func (ampel *Ampel) Verify(
 		run.RunStarted = time.Now()
 		opts = &run
 	}
+	// Material that asks for a later AMPEL is not evaluated: this one
+	// may lack what it uses.
+	if err := CheckVersion(requiredVersion(policy)); err != nil {
+		return nil, err
+	}
+
 	results, err := ampel.verify(ctx, opts, policy, subject)
 	if err != nil {
 		return nil, err

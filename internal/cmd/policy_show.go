@@ -22,6 +22,8 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/policylabs/ampel/pkg/verifier"
 )
 
 const (
@@ -116,7 +118,7 @@ func (o *policyShowOptions) Run(location string, stdout io.Writer) error {
 	// same, nothing is evaluated here.
 	set, pcy, grp, verification, err := policy.NewCompiler().CompileVerifyLocation(location)
 	if err != nil {
-		return fmt.Errorf("reading policy: %w", err)
+		return fmt.Errorf("reading policy: %w", verifier.ExplainLoadError(err))
 	}
 	entry, err := index.Describe(set, pcy, grp, verification)
 	if err != nil {

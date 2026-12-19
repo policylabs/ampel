@@ -771,7 +771,7 @@ func (opts *verifyOptions) Run() error {
 	wg.Wait()
 
 	if compileErr != nil {
-		return fmt.Errorf("compiling policy: %w", compileErr)
+		return fmt.Errorf("compiling policy: %w", verifier.ExplainLoadError(compileErr))
 	}
 
 	if opts.PolicyVerify && compileVer != nil {
