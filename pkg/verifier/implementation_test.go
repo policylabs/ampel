@@ -1487,8 +1487,21 @@ func TestMissingChainLinkGuidance(t *testing.T) {
 		name    string
 		subject attestation.Subject
 		ptype   attestation.PredicateType
+		more    []attestation.PredicateType
 		want    string
 	}{
+		{
+			// The types of the alternatives, in the order they are tried
+			name:    "names-the-types-of-the-alternatives",
+			subject: commit,
+			ptype:   "https://example.com/source-provenance/v1",
+			more: []attestation.PredicateType{
+				"https://spdx.dev/Document", "https://example.com/source-provenance/v1", "",
+			},
+			want: "The policy reads what it checks from an attestation about [sha1:bad63d], and none was found. " +
+				"Publish an attestation about it with one of these predicate types: " +
+				"https://example.com/source-provenance/v1, https://spdx.dev/Document",
+		},
 		{
 			name:    "names-the-type-and-the-subject",
 			subject: commit,
@@ -1512,7 +1525,8 @@ func TestMissingChainLinkGuidance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, missingChainLinkGuidance(tc.subject, tc.ptype))
+			types := append([]attestation.PredicateType{tc.ptype}, tc.more...)
+			require.Equal(t, tc.want, missingChainLinkGuidance(tc.subject, types...))
 		})
 	}
 }
