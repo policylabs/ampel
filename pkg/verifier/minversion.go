@@ -21,10 +21,18 @@ var runningVersion = func() string {
 	return version.GetVersionInfo().GitVersion
 }
 
+// ErrLaterVersionRequired is the error of policy material that asks for a
+// version of AMPEL later than the one running. It is what errors.Is
+// matches to tell that failure from any other. The error returned is a
+// VersionError, which wraps it and carries the two versions.
+var ErrLaterVersionRequired = errors.New("the policy needs a later version of AMPEL")
+
 // VersionError is returned when policy material asks for a version of
 // AMPEL later than the one running: the min_ampel_version of its metadata
 // or of something it contains. The material is not evaluated: a version
 // that lacks what it uses would not tell what it means to check.
+//
+// It wraps ErrLaterVersionRequired.
 type VersionError struct {
 	// Required is the version the material asks for, as it is written.
 	Required string
@@ -35,9 +43,14 @@ type VersionError struct {
 
 func (e *VersionError) Error() string {
 	return fmt.Sprintf(
-		"the policy needs AMPEL %s or later and this is %s: upgrade AMPEL to evaluate it",
-		e.Required, e.Running,
+		"%v: it asks for %s or later and this is %s",
+		ErrLaterVersionRequired, e.Required, e.Running,
 	)
+}
+
+// Unwrap makes a VersionError match ErrLaterVersionRequired.
+func (e *VersionError) Unwrap() error {
+	return ErrLaterVersionRequired
 }
 
 // CheckVersion tells if this AMPEL can evaluate what asks for a version of

@@ -62,7 +62,11 @@ func TestCheckVersion(t *testing.T) {
 			require.ErrorAs(t, err, &versionErr)
 			require.Equal(t, tc.required, versionErr.Required)
 			require.Equal(t, tc.running, versionErr.Running)
-			require.ErrorContains(t, err, "needs AMPEL "+tc.required+" or later and this is "+tc.running)
+			require.ErrorIs(t, err, ErrLaterVersionRequired)
+			require.EqualError(
+				t, err,
+				"the policy needs a later version of AMPEL: it asks for "+tc.required+" or later and this is "+tc.running,
+			)
 		})
 	}
 
@@ -105,6 +109,9 @@ func TestVerifyRefusesALaterVersion(t *testing.T) {
 		&papi.Policy{Id: "future", Meta: &papi.Meta{MinAmpelVersion: "v1.7"}}, subject,
 	)
 	var versionErr *VersionError
+	// What a caller of the library matches, with the versions for those
+	// who want them
+	require.ErrorIs(t, err, ErrLaterVersionRequired)
 	require.ErrorAs(t, err, &versionErr)
 	require.Equal(t, "v1.7", versionErr.Required)
 	require.Equal(t, "v1.6.0", versionErr.Running)
@@ -131,11 +138,13 @@ func TestExplainLoadError(t *testing.T) {
 	parse := errors.New("unable to parse a policy, group or policySet from data")
 	later := fmt.Errorf("compiling: %w", &policy.MinVersionError{Version: "v1.7", Err: parse})
 	var versionErr *VersionError
+	require.ErrorIs(t, ExplainLoadError(later), ErrLaterVersionRequired)
 	require.ErrorAs(t, ExplainLoadError(later), &versionErr)
 	require.Equal(t, "v1.7", versionErr.Required)
 
 	met := fmt.Errorf("compiling: %w", &policy.MinVersionError{Version: "v1.6", Err: parse})
 	require.Equal(t, met, ExplainLoadError(met))
+	require.NotErrorIs(t, ExplainLoadError(met), ErrLaterVersionRequired)
 
 	require.Equal(t, parse, ExplainLoadError(parse))
 	require.NoError(t, ExplainLoadError(nil))
