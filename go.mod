@@ -128,7 +128,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/mod v0.42.0 // indirect
+	golang.org/x/mod v0.42.0
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
@@ -239,7 +239,7 @@ require (
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af
 	github.com/policylabs/collector v0.5.1-0.20261218040622-bd32a0b07465
-	github.com/policylabs/policy v0.7.1-0.20261218211952-512633326f8c
+	github.com/policylabs/policy v0.7.1-0.20261219195726-0e80a30ab7f1
 	github.com/policylabs/predicates v0.6.3-0.20261218212752-bb7d0e511116
 	github.com/policylabs/signer v0.8.0
 	github.com/regclient/regclient v0.12.0 // indirect
