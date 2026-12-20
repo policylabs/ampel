@@ -979,3 +979,34 @@ predicate.verification.matchesId("sigstore::https://accounts.google.com::joe@exa
 
 With `verification.signers` now available, policies can additionally inspect the
 real signers directly using the `.exists`/`.all` comprehensions shown above.
+
+#### `signedBy`
+
+`signedBy` matches an identity spec against the attestation's actual verified
+signers, the set `verification.signers` exposes. The spec is a principal
+(`sigstore::ISSUER::IDENTITY`, see [identity slugs](#identity-slugs)) or the
+same with matchers.
+It answers "did this identity sign the attestation?" whether or not an
+allowlist was pinned, which makes it the function to use when the signer to
+expect is only known at evaluation time, for example from a context value:
+
+```cel
+// A principal: this issuer and this identity, exactly.
+predicate.verification.signedBy("sigstore::https://accounts.google.com::joe@example.com")
+
+// A spec with a matcher: anyone at example.com.
+predicate.verification.signedBy("sigstore(identityMatch=regex)::https://accounts.google.com::.*@example\\.com")
+
+// The signer comes from the evaluation context:
+predicate.verification.signedBy("sigstore::" + context.releaser_issuer + "::" + context.releaser)
+```
+
+The identity is compared the way an allowlist is, with the matching rules of
+the signer library. Prefer it to
+comparing the fields of a signer as text. An attestation that did not verify
+is signed by nobody: `signedBy` returns `false`.
+
+| Function | Matches against |
+| --- | --- |
+| `matchesId` | `verification.identities`: the signers that matched the pinned allowlist, empty without one |
+| `signedBy` | `verification.signers`: every signer that verified |
