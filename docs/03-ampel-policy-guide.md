@@ -850,6 +850,43 @@ The basic identity construct accounts for both keys and sigstore types:
 The identities list is a top level field in the policy JSON and lives under the
 `commons` section in the PolicySet.
 
+##### Naming the signer from the context
+
+A policy that is reused across projects often cannot know its signer ahead of
+time: the releaser of each project is a different identity. A sigstore identity
+can take its values from the [evaluation context](#evaluation-context) instead, with
+`from_context` naming the context value to read:
+
+```json
+  "context": {
+    "releaser":        { "required": true },
+    "releaser_issuer": { "required": true }
+  },
+  "identities": [
+    {
+      "sigstore": {
+        "issuer_match":   { "from_context": "releaser_issuer" },
+        "identity_match": { "from_context": "releaser" }
+      }
+    }
+  ]
+```
+
+The values are filled in before signatures are checked, each as an exact match
+of the whole context value, and the identity then works like one written in the
+policy: only attestations it admits reach the tenets, and `--signer` is ignored.
+A context value that is missing, empty or not a string is an error, never an
+identity that matches anything.
+
+`from_context` is supported on the `issuer_match`, `identity_match` and
+`source_repository_uri_match` of a sigstore identity. On any other matcher the
+policy is refused.
+
+> [!NOTE]
+> The policy still decides *that* a signer is required and which context value
+> names it. Whoever runs the verification decides *who* it is, so pin the
+> context value where the policy is used, as you would the policy itself.
+
 #### 2. Policy Reuse and References
 
 A policy referencing another source policy MAY override the signer identities.
