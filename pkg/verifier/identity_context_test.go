@@ -70,16 +70,63 @@ func TestResolvePolicyIdentities(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	// from_context is only honored on source_repository_uri_match; on any other
-	// matcher it must be rejected (not silently ignored), since a dropped field
-	// in nonSourceRepoMatchers would otherwise leak past the scope check.
+	// The signer a policy expects may be named by whoever runs it: the issuer
+	// and the identity of a sigstore identity resolve from context too.
+	t.Run("resolves-issuer-and-identity-from-context", func(t *testing.T) {
+		t.Parallel()
+		const (
+			issuer   = "https://acme.auth.example.com"
+			identity = "serviceaccount:releaser@acme.auth.example.com"
+		)
+		in := []*sapi.Identity{{Sigstore: &sapi.IdentitySigstore{
+			IssuerMatch:   fromContext("releaser_issuer"),
+			IdentityMatch: fromContext("releaser"),
+		}}}
+		out, err := resolvePolicyIdentities(in, map[string]any{"releaser_issuer": issuer, "releaser": identity})
+		require.NoError(t, err)
+		ss := out[0].GetSigstore()
+		require.Equal(t, issuer, ss.GetIssuerMatch().GetExact())
+		require.Empty(t, ss.GetIssuerMatch().GetFromContext())
+		require.Equal(t, identity, ss.GetIdentityMatch().GetExact())
+		require.Empty(t, ss.GetIdentityMatch().GetFromContext())
+		// The input must be cloned, not resolved in place.
+		require.Equal(t, "releaser", in[0].GetSigstore().GetIdentityMatch().GetFromContext())
+
+		// The resolved identity admits that signer and no other.
+		signed := func(iss, id string) *sapi.SignatureVerification {
+			return &sapi.SignatureVerification{
+				Verified:   true,
+				Identities: []*sapi.Identity{{Sigstore: &sapi.IdentitySigstore{Issuer: iss, Identity: id}}},
+			}
+		}
+		require.True(t, signed(issuer, identity).MatchesIdentity(out[0]))
+		require.False(t, signed(issuer, "serviceaccount:other@acme.auth.example.com").MatchesIdentity(out[0]))
+		require.False(t, signed("https://other.auth.example.com", identity).MatchesIdentity(out[0]))
+	})
+
+	// One binding resolved does not let another go missing.
+	t.Run("one-of-two-missing-fails-closed", func(t *testing.T) {
+		t.Parallel()
+		_, err := resolvePolicyIdentities([]*sapi.Identity{{Sigstore: &sapi.IdentitySigstore{
+			IssuerMatch:   fromContext("releaser_issuer"),
+			IdentityMatch: fromContext("releaser"),
+		}}}, map[string]any{"releaser_issuer": "https://acme.auth.example.com"})
+		require.Error(t, err)
+	})
+
+	// from_context is only honored on a sigstore identity's issuer, identity
+	// and source repository matchers; on any other matcher it must be rejected
+	// (not silently ignored), since a dropped field in unboundMatchers would
+	// otherwise leak past the scope check.
 	t.Run("from-context-out-of-scope-rejected", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			name string
 			id   *sapi.Identity
 		}{
-			{"sigstore-issuer", &sapi.Identity{Sigstore: &sapi.IdentitySigstore{IssuerMatch: fromContext("x")}}},
+			{"sigstore-build-config", &sapi.Identity{Sigstore: &sapi.IdentitySigstore{BuildConfigUriMatch: fromContext("x")}}},
+			{"sigstore-build-trigger", &sapi.Identity{Sigstore: &sapi.IdentitySigstore{BuildTriggerMatch: fromContext("x")}}},
+			{"sigstore-source-ref", &sapi.Identity{Sigstore: &sapi.IdentitySigstore{SourceRepositoryRefMatch: fromContext("x")}}},
 			{"key-id", &sapi.Identity{Key: &sapi.IdentityKey{IdMatch: fromContext("x")}}},
 			{"spiffe-path", &sapi.Identity{Spiffe: &sapi.IdentitySpiffe{PathMatch: fromContext("x")}}},
 			{"outer-matcher", &sapi.Identity{Matchers: []*sapi.Matcher{{Kind: &sapi.Matcher_String_{String_: fromContext("x")}}}}},
@@ -87,7 +134,7 @@ func TestResolvePolicyIdentities(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				_, err := resolvePolicyIdentities([]*sapi.Identity{tc.id}, map[string]any{"x": "v"})
-				require.Error(t, err)
+				require.ErrorIs(t, err, errFromContextScope)
 			})
 		}
 	})
