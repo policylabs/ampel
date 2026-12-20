@@ -100,17 +100,21 @@ var VerificationType = cel.ObjectType("verification", traits.ReceiverType, trait
 
 // VerificationVal wraps signer verification data as a CEL value. It exposes
 // field access (.verified, .identities, .signers) via an embedded structpb CEL
-// map and provides a matchesId member function for identity matching.
+// map and provides the matchesId and signedBy member functions for identity
+// matching.
 //
 // .identities is the subset of signers that matched a pinned allowlist (empty
 // when no allowlist was supplied). .signers is the full set of actual verified
 // signers AMPEL observed, populated regardless of any allowlist. matchesId
 // still matches against the verification's identity set; with .signers now
 // available, a policy can also inspect the real signers directly, e.g.
-// verification.signers.exists(s, has(s.sigstore)).
+// verification.signers.exists(s, has(s.sigstore)). signedBy matches against
+// .signers.
 type VerificationVal struct {
 	verification *sapi.Verification
-	celMap       ref.Val
+	// signers are the actual verified signers, what .signers exposes.
+	signers []*sapi.Identity
+	celMap  ref.Val
 }
 
 // NewVerificationVal creates a VerificationVal from a predicate. If the
@@ -130,6 +134,9 @@ func NewVerificationVal(pred attestation.Predicate) *VerificationVal {
 			vv.verification = v
 			if vd := extractVerificationData(pred); vd != nil {
 				vdata = vd
+				if sp, ok := pred.(SignersProvider); ok {
+					vv.signers = sp.Signers()
+				}
 			}
 		}
 	}
@@ -252,10 +259,43 @@ var matchIdImpl = func(lhs ref.Val, rhs ref.Val) ref.Val {
 	return types.Bool(vv.verification.MatchesIdentity(id))
 }
 
+// --- signedBy function implementation ---
+
+// signedByImpl parses an identity spec (a principal, or a spec with matchers)
+// into an Identity and checks it against the actual verified signers of the
+// attestation, the set verification.signers
+// exposes, whether or not an allowlist was pinned. The comparison is the
+// signer library's, the one an allowlist is checked with, so a policy does not
+// compare the fields of a signer as text. An attestation that did not verify
+// was signed by nobody.
+var signedByImpl = func(lhs ref.Val, rhs ref.Val) ref.Val {
+	vv, ok := lhs.(*VerificationVal)
+	if !ok {
+		return types.NewErr("signedBy: unexpected receiver type %T", lhs)
+	}
+
+	slug, ok := rhs.Value().(string)
+	if !ok {
+		return types.NewErr("signedBy: argument must be a string")
+	}
+
+	id, err := sapi.NewIdentityFromSpec(slug)
+	if err != nil {
+		return types.NewErr("signedBy: invalid identity spec: %v", err)
+	}
+
+	if vv.verification == nil || !vv.verification.GetVerified() {
+		return types.Bool(false)
+	}
+
+	signers := &sapi.SignatureVerification{Identities: vv.signers}
+	return types.Bool(signers.MatchesIdentity(id))
+}
+
 // --- CEL environment registration ---
 
 // verificationCompileOptions returns the CEL environment options that register
-// the matchesId member function and type adapter. No variable is declared;
+// the matchesId and signedBy member functions and type adapter. No variable is declared;
 // verification is accessed as predicate.verification via PredicateVal.
 func verificationCompileOptions() []cel.EnvOption {
 	return []cel.EnvOption{
@@ -267,6 +307,14 @@ func verificationCompileOptions() []cel.EnvOption {
 				"verification_matchesId_binding",
 				[]*cel.Type{cel.DynType, cel.StringType}, cel.BoolType,
 				cel.BinaryBinding(matchIdImpl),
+			),
+		),
+		cel.Function(
+			"signedBy",
+			cel.MemberOverload(
+				"verification_signedBy_binding",
+				[]*cel.Type{cel.DynType, cel.StringType}, cel.BoolType,
+				cel.BinaryBinding(signedByImpl),
 			),
 		),
 	}

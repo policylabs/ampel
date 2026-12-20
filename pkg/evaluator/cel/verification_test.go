@@ -360,3 +360,88 @@ func TestPredicateDataAccess(t *testing.T) {
 	got = evalBool(t, env, `predicate.data.key == "value"`, vars)
 	require.True(t, got)
 }
+
+func TestPredicateVerificationSignedBy(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+
+	const (
+		alice = `predicate.verification.signedBy("sigstore::https://accounts.google.com::alice@example.com")`
+		bob   = `predicate.verification.signedBy("sigstore::https://accounts.google.com::bob@example.com")`
+	)
+	signerA := &sapi.Identity{
+		Sigstore: &sapi.IdentitySigstore{
+			Issuer:   "https://accounts.google.com",
+			Identity: "alice@example.com",
+		},
+	}
+	signed := func(verified bool, matched []*sapi.Identity, signers ...*sapi.Identity) map[string]any {
+		return testPredicateVars(&mockPredicateSigners{
+			mockPredicate: mockPredicate{
+				verification: &sapi.Verification{
+					Signature: &sapi.SignatureVerification{Verified: verified, Identities: matched},
+				},
+			},
+			signers: signers,
+		})
+	}
+
+	// No allowlist: nothing matched one, so matchesId has nothing to match
+	// against, and signedBy still sees who signed.
+	t.Run("no-allowlist", func(t *testing.T) {
+		t.Parallel()
+		vars := signed(true, nil, signerA)
+		require.True(t, evalBool(t, env, alice, vars))
+		require.False(t, evalBool(t, env, bob, vars))
+		require.False(t, evalBool(t, env,
+			`predicate.verification.matchesId("sigstore::https://accounts.google.com::alice@example.com")`, vars))
+	})
+
+	t.Run("matchers", func(t *testing.T) {
+		t.Parallel()
+		vars := signed(true, nil, signerA)
+		require.True(t, evalBool(t, env,
+			`predicate.verification.signedBy("sigstore(identityMatch=regex)::https://accounts.google.com::.*@example\\.com")`, vars))
+	})
+
+	t.Run("from-a-computed-slug", func(t *testing.T) {
+		t.Parallel()
+		vars := signed(true, nil, signerA)
+		require.True(t, evalBool(t, env,
+			`predicate.verification.signedBy("sigstore::" + "https://accounts.google.com" + "::" + "alice@example.com")`, vars))
+	})
+
+	// An attestation that did not verify was signed by nobody, whatever
+	// signers it carries.
+	t.Run("not-verified", func(t *testing.T) {
+		t.Parallel()
+		require.False(t, evalBool(t, env, alice, signed(false, nil, signerA)))
+	})
+
+	t.Run("no-signers", func(t *testing.T) {
+		t.Parallel()
+		require.False(t, evalBool(t, env, alice, signed(true, nil)))
+	})
+
+	// A predicate that carries no signers of its own: the matched identities
+	// are not taken for signers.
+	t.Run("predicate-without-signers", func(t *testing.T) {
+		t.Parallel()
+		vars := testPredicateVars(&mockPredicate{
+			verification: &sapi.Verification{
+				Signature: &sapi.SignatureVerification{Verified: true, Identities: []*sapi.Identity{signerA}},
+			},
+		})
+		require.False(t, evalBool(t, env, alice, vars))
+	})
+
+	t.Run("no-verification", func(t *testing.T) {
+		t.Parallel()
+		require.False(t, evalBool(t, env, alice, testPredicateVars(&mockPredicate{})))
+	})
+
+	t.Run("invalid-slug", func(t *testing.T) {
+		t.Parallel()
+		evalErr(t, env, `predicate.verification.signedBy("invalid-slug-no-separator")`, signed(true, nil, signerA))
+	})
+}
