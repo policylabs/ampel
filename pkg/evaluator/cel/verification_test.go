@@ -411,6 +411,22 @@ func TestPredicateVerificationSignedBy(t *testing.T) {
 			`predicate.verification.signedBy("sigstore::" + "https://accounts.google.com" + "::" + "alice@example.com")`, vars))
 	})
 
+	// A scheme has no case and Fulcio writes it in lower case in the
+	// certificate: a policy can still name the identity as it reads best.
+	t.Run("scheme-case", func(t *testing.T) {
+		t.Parallel()
+		vars := signed(true, nil, &sapi.Identity{
+			Sigstore: &sapi.IdentitySigstore{
+				Issuer:   "https://acme.auth.example.com",
+				Identity: "serviceaccount:releaser@acme.auth.example.com",
+			},
+		})
+		require.True(t, evalBool(t, env,
+			`predicate.verification.signedBy("sigstore::https://acme.auth.example.com::serviceAccount:releaser@acme.auth.example.com")`, vars))
+		require.False(t, evalBool(t, env,
+			`predicate.verification.signedBy("sigstore::https://acme.auth.example.com::serviceAccount:Releaser@acme.auth.example.com")`, vars))
+	})
+
 	// An attestation that did not verify was signed by nobody, whatever
 	// signers it carries.
 	t.Run("not-verified", func(t *testing.T) {
