@@ -58,12 +58,43 @@ func (p *Plugin) CanRegisterFor(c class.Class) bool {
 	return c.Name() == "cel"
 }
 
+// The SBOMs found among the predicates are in two variables.
+const (
+	// sbomsVariable holds them as a list, in the order of their predicates.
+	sbomsVariable = "sboms"
+
+	// sbomsByIndexVariable holds them as a map from their position in that
+	// list to the document. It is the variable of the protobom library,
+	// under another name.
+	sbomsByIndexVariable = "sbomsByIndex"
+)
+
+// Library returns the protobom CEL library, with the sboms variable declared
+// as what VarValues binds to it: the list of the documents.
+//
+// The library declares its variable of the documents as a map from an index
+// to a document, and under the name sboms that declaration was checked
+// against a list. It let through expressions that cannot be evaluated and
+// rejected those that can: looping over the documents did not compile, as
+// the loop variable was taken for the index, and looping over the indexes
+// compiled and then failed on a document. A variable cannot be declared
+// twice, so the library's takes another name, where it is bound to a map,
+// and sboms is declared here as the list it has always been.
 func (p *Plugin) Library() cel.EnvOption {
-	return library.NewProtobom().EnvOption()
+	lib := library.NewProtobom(library.WithDocsVarName(sbomsByIndexVariable)).EnvOption()
+	sboms := cel.Variable(sbomsVariable, cel.ListType(elements.DocumentType))
+	return func(env *cel.Env) (*cel.Env, error) {
+		env, err := lib(env)
+		if err != nil {
+			return nil, err
+		}
+		return sboms(env)
+	}
 }
 
 func (p *Plugin) VarValues(_ *papi.Policy, _ attestation.Subject, preds []attestation.Predicate) map[string]any {
 	sbomList := []any{}
+	sbomsByIndex := map[int64]any{}
 	r := reader.New()
 	logrus.Debugf("Inserting protobom vars (from %d predicates)", len(preds))
 	for _, pred := range preds {
@@ -75,14 +106,17 @@ func (p *Plugin) VarValues(_ *papi.Policy, _ attestation.Subject, preds []attest
 			// we cannot return errs so..
 			continue
 		}
-		sbomList = append(sbomList, &elements.Document{
+		document := &elements.Document{
 			Document: doc,
-		})
+		}
+		sbomsByIndex[int64(len(sbomList))] = document
+		sbomList = append(sbomList, document)
 	}
 
 	return map[string]any{
-		"protobom": elements.Protobom{},
-		"sboms":    sbomList,
+		"protobom":           elements.Protobom{},
+		sbomsVariable:        sbomList,
+		sbomsByIndexVariable: sbomsByIndex,
 	}
 }
 
