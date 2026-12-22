@@ -519,8 +519,8 @@ github.com/policylabs/collector v0.5.1 h1:JvHAZrP6lnC26gcOU8ZcvXAGyMLTzrFVrqyIJ6
 github.com/policylabs/collector v0.5.1/go.mod h1:5U8sbM4mFcykzPRcqEIlPgKIUOzs1iMUnDmkuCjQkZE=
 github.com/policylabs/compliance v0.2.0 h1:HTVNutfSg1h9fSJkPJnNT1tpLewPkBz+4F5OQTtPIAY=
 github.com/policylabs/compliance v0.2.0/go.mod h1:sSw4jw7/f6HwZyNWfLFhnsvZVxXWNufDKNP2B8sUI3o=
-github.com/policylabs/policy v0.7.2-0.20261222003053-befbae8db681 h1:5kQOseJsZ0QkeSGaiQK+/JGzKM02PLifFCWRZSHiWZw=
-github.com/policylabs/policy v0.7.2-0.20261222003053-befbae8db681/go.mod h1:w4zI3wSG3jMRRMh5bhmCMTGPpiEoIc9dhHhYTUNFGtA=
+github.com/policylabs/policy v0.7.2-0.20261222023226-7f62b7b51534 h1:W7SrFM7IvidP+hGKdp1N6Mbh4fWf1aBaujcqttLRXH8=
+github.com/policylabs/policy v0.7.2-0.20261222023226-7f62b7b51534/go.mod h1:w4zI3wSG3jMRRMh5bhmCMTGPpiEoIc9dhHhYTUNFGtA=
 github.com/policylabs/predicates v0.6.3 h1:BX9rHTNgmbJJ2nCG0Qel28OS7OSUoI35WObyj9aOgg0=
 github.com/policylabs/predicates v0.6.3/go.mod h1:zh5rLlYiukscEOTPUJ11C9C1TzgsEyrQus73PY4sCJc=
 github.com/policylabs/signer v0.8.1 h1:ipkQiPjcPHXdmH9y+yvFG4lvm3/4Iffi7UhjG0h6eMU=
