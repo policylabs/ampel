@@ -107,6 +107,24 @@ func (lo *lazyExprMap) snapshot() map[string]ref.Val {
 	return snap
 }
 
+// evaluateRest evaluates the entries nothing referenced yet and returns the
+// values of those that could be evaluated. An entry that fails is left out:
+// what read none of them cannot have depended on it.
+func (lo *lazyExprMap) evaluateRest() map[string]ref.Val {
+	rest := map[string]ref.Val{}
+	for name := range lo.asts {
+		if _, ok := lo.cache[name]; ok {
+			continue
+		}
+		val := lo.Get(types.String(name))
+		if types.IsError(val) {
+			continue
+		}
+		rest[name] = val
+	}
+	return rest
+}
+
 var (
 	_ ref.Val        = (*lazyExprMap)(nil)
 	_ traits.Indexer = (*lazyExprMap)(nil)
