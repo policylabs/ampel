@@ -6,9 +6,11 @@ package cel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common/types/ref"
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
 	papi "github.com/policylabs/policy/api/v1"
@@ -327,9 +329,22 @@ func (e *Evaluator) ExecTenet(
 	result.Id = tenet.Id
 	result.Statements = statementRefs
 
+	// The outputs the code read are those its verdict rests on.
 	outputMap, err := serializeOutputs(lazy.snapshot())
 	if err != nil {
 		return nil, fmt.Errorf("serializing outputs: %w", err)
+	}
+
+	// The rest are what the tenet reports besides: the result has every
+	// output it declares. One that cannot be evaluated or written down is
+	// left out, as the verdict did not depend on it.
+	for id, val := range lazy.evaluateRest() {
+		extra, err := serializeOutputs(map[string]ref.Val{id: val})
+		if err != nil {
+			logrus.Debugf("leaving out output %q of tenet %q: %v", id, tenet.GetId(), err)
+			continue
+		}
+		maps.Copy(outputMap, extra)
 	}
 
 	outStruct, err := structpb.NewStruct(outputMap)
