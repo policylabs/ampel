@@ -765,6 +765,7 @@ func (opts *verifyOptions) Run() error {
 			// As the verifier fetches them: with their content kept when
 			// the evidence is to be embedded in the results.
 			collector.WithKeepContent(opts.EmbedEvidence),
+			collector.WithGitDigestEquivalence(opts.GitDigestEquivalence),
 		)
 	}()
 

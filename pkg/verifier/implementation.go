@@ -77,54 +77,6 @@ type AmpelVerifier interface {
 
 type defaultIplementation struct{}
 
-// normalizeSubjectDigests applies gitCommit<->sha1 normalization to ensure
-// that subjects specified with sha1: prefix match attestations using gitCommit:
-// digest type and vice versa. This enables evidence chain matching for git
-// commits regardless of which digest type identifier is used.
-//
-// The function creates a copy of the subject with normalized digests when
-// normalization is enabled, leaving the original subject unchanged otherwise.
-func normalizeSubjectDigests(subject attestation.Subject, enableHack bool) attestation.Subject {
-	if !enableHack {
-		return subject
-	}
-
-	origDigest := subject.GetDigest()
-	_, hasCommit := origDigest[string(gointoto.AlgorithmGitCommit)]
-	_, hasSHA1 := origDigest[string(gointoto.AlgorithmSHA1)]
-
-	// Only apply normalization if we have one but not the other and it looks like
-	// a git commit SHA (40 hex characters)
-	needsNormalization := false
-	if hasCommit && !hasSHA1 && len(origDigest[string(gointoto.AlgorithmGitCommit)]) == 40 {
-		needsNormalization = true
-	} else if hasSHA1 && !hasCommit && len(origDigest[string(gointoto.AlgorithmSHA1)]) == 40 {
-		needsNormalization = true
-	}
-
-	if !needsNormalization {
-		return subject
-	}
-
-	// Clone the digest map to avoid concurrent map writes when multiple
-	// goroutines normalize the same subject simultaneously
-	digest := maps.Clone(origDigest)
-
-	// Now apply normalization to the cloned map
-	if hasCommit && !hasSHA1 {
-		digest[string(gointoto.AlgorithmSHA1)] = digest[string(gointoto.AlgorithmGitCommit)]
-	} else if hasSHA1 && !hasCommit {
-		digest[string(gointoto.AlgorithmGitCommit)] = digest[string(gointoto.AlgorithmSHA1)]
-	}
-
-	// Clone the subject with the normalized digests
-	return &gointoto.ResourceDescriptor{
-		Name:   subject.GetName(),
-		Uri:    subject.GetUri(),
-		Digest: digest,
-	}
-}
-
 // CheckPolicy verifies the policy before evaluation to ensure it is fit to run.
 func (di *defaultIplementation) CheckPolicy(ctx context.Context, opts *VerificationOptions, p *papi.Policy) error {
 	if opts == nil {
@@ -237,15 +189,15 @@ func (di *defaultIplementation) GatherAttestations(
 	// filtered out as no subject matching is done. This is because we ingest
 	// all of them in case they are needed when computing the chained subjects.
 
-	// Apply gitCommit<->sha1 normalization to enable matching
-	subject = normalizeSubjectDigests(subject, opts.GitCommitShaHack)
-	digest := subject.GetDigest()
-
+	// The subject is matched, and asked of the collector, as it was given.
+	// With the equivalence of git digests, the id of a git object and the
+	// plain hash it is match each other (gitCommit:abc and sha1:abc).
 	// ... but we also need to keep the specified attestations that don't
 	// have a subject. These come from bare json files, such as unsigned SBOMs
 	attestations = attestation.NewQuery().WithFilter(
 		&filters.SubjectHashMatcher{
-			HashSets: []map[string]string{digest},
+			HashSets:             []map[string]string{subject.GetDigest()},
+			GitDigestEquivalence: opts.GitDigestEquivalence,
 		},
 		&filters.SubjectlessMatcher{},
 	).Run(attestations, attestation.WithMode(attestation.QueryModeOr))
@@ -280,6 +232,7 @@ func (di *defaultIplementation) GatherAttestations(
 	// asked to keep the content of what it reads.
 	res, err := agent.FetchAttestationsBySubject(
 		ctx, []attestation.Subject{subject}, collector.WithKeepContent(opts.EmbedEvidence),
+		collector.WithGitDigestEquivalence(opts.GitDigestEquivalence),
 	)
 	if err != nil {
 		if !errors.Is(err, collector.ErrNoFetcherConfigured) {
@@ -864,10 +817,6 @@ func (di *defaultIplementation) evaluateChain(
 
 	// Cycle all links and eval
 	for i, link := range chainLinks {
-		// Apply gitCommit<->sha1 normalization to the subject before matching
-		// This ensures evidence chains work with both sha1: and gitCommit: digest types
-		normalizedSubject := normalizeSubjectDigests(subject, opts.GitCommitShaHack)
-
 		// The link is read from the first of its sources that has an
 		// attestation about the subject: its own, then its alternatives in
 		// the order they are written. Only the lack of attestations moves
@@ -889,8 +838,12 @@ func (di *defaultIplementation) evaluateChain(
 					},
 				},
 				// TODO(puerco): Filter on the whole subject (not just hashes).
+				// With the equivalence of git digests an evidence chain
+				// works whichever way a link states a git object's id,
+				// sha1: or gitCommit:.
 				&filters.SubjectHashMatcher{
-					HashSets: []map[string]string{normalizedSubject.GetDigest()},
+					HashSets:             []map[string]string{subject.GetDigest()},
+					GitDigestEquivalence: opts.GitDigestEquivalence,
 				},
 			)
 
@@ -899,8 +852,9 @@ func (di *defaultIplementation) evaluateChain(
 			// Only fetch more attestations from the configured sources if we need more:
 			if len(lattestation) == 0 && agent != nil {
 				moreatts, err := agent.FetchAttestationsBySubject(
-					ctx, []attestation.Subject{normalizedSubject}, collector.WithQuery(q),
+					ctx, []attestation.Subject{subject}, collector.WithQuery(q),
 					collector.WithKeepContent(opts.EmbedEvidence),
+					collector.WithGitDigestEquivalence(opts.GitDigestEquivalence),
 				)
 				if err != nil {
 					return nil, nil, false, fmt.Errorf("collecting attestations: %w", err)

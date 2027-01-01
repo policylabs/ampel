@@ -343,6 +343,9 @@ func (c *Checker) fetch(
 
 	fetched, err := c.Collector.FetchAttestationsBySubject(
 		ctx, []attestation.Subject{subject}, collector.WithQuery(query),
+		// As the verifier looks for evidence by default: results about a
+		// commit are found whichever way they state it.
+		collector.WithGitDigestEquivalence(true),
 	)
 	if err != nil {
 		if errors.Is(err, collector.ErrNoFetcherConfigured) {
