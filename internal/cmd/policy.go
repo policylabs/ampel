@@ -325,7 +325,11 @@ func (o *policyFindOptions) attestationTypes(ctx context.Context) ([]attestation
 				return nil, fmt.Errorf("adding collector %q: %w", init, err)
 			}
 		}
-		fetched, err := agent.FetchAttestationsBySubject(ctx, []attestation.Subject{subj})
+		// As the verifier looks for evidence by default: a git object's id
+		// and the plain hash it is are the same digest.
+		fetched, err := agent.FetchAttestationsBySubject(
+			ctx, []attestation.Subject{subj}, collector.WithGitDigestEquivalence(true),
+		)
 		if err != nil {
 			return nil, fmt.Errorf("collecting the attestations of the subject: %w", err)
 		}

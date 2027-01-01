@@ -90,9 +90,13 @@ type VerificationOptions struct {
 	// Policies to evaluate from a PolicySet. Default is to evaluate all.
 	Policies []string
 
-	// GitCommitShaHack enables a hack to duplicate gitCommit subjects of read
-	// attestations as sha1 when reading attestations
-	GitCommitShaHack bool
+	// GitDigestEquivalence matches the id of a git object with the plain
+	// hash it is when looking for attestations about a subject: a commit,
+	// a tree, a blob or a tag (gitCommit:abc) and a sha1, or a sha256 in a
+	// repository of that object format (sha1:abc), are the same digest
+	// whichever way the subject or the evidence states it. The subject is
+	// never changed: it is matched, and asked of the collectors, as given.
+	GitDigestEquivalence bool
 
 	// IdentityStrings feeds the signature identities to add to the policy
 	// definitions when verifying signatures.
@@ -173,8 +177,8 @@ var DefaultVerificationOptions = VerificationOptions{
 	// ResultsAttestationPath path to the results attestation
 	ResultsAttestationPath: "results.intoto.json",
 
-	// Duplicate any gitCommit digests as sha1
-	GitCommitShaHack: true,
+	// A git object's id and the plain hash it is match each other
+	GitDigestEquivalence: true,
 
 	// Context providers, by default we enable the envvar provider
 	ContextProviders: []context.Provider{},

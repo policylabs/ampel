@@ -28,8 +28,9 @@ func TestEvaluateChainedSelector(t *testing.T) {
 		mustErr        bool
 	}{
 		{"slsa", "predicate.data.materials[0]", "testdata/slsa-v0.2.json", 1, &intoto.ResourceDescriptor{
-			Uri:    "git+https://github.com/slsa-framework/slsa-verifier@refs/tags/v2.6.0",
-			Digest: map[string]string{"sha1": "3714a2a4684014deb874a0e737dffa0ee02dd647", "gitCommit": "3714a2a4684014deb874a0e737dffa0ee02dd647"},
+			Uri: "git+https://github.com/slsa-framework/slsa-verifier@refs/tags/v2.6.0",
+			// The subject is what the predicate states: nothing is added.
+			Digest: map[string]string{"sha1": "3714a2a4684014deb874a0e737dffa0ee02dd647"},
 		}, false},
 		{"string", "\"sha1:\"+predicate.data.materials[0].digest[\"sha1\"]", "testdata/slsa-v0.2.json", 1, &intoto.ResourceDescriptor{
 			Digest: map[string]string{"sha1": "3714a2a4684014deb874a0e737dffa0ee02dd647"},
@@ -39,6 +40,9 @@ func TestEvaluateChainedSelector(t *testing.T) {
 		}, false},
 		{"upper-case-hex", "\"SHA1:3714A2A4684014DEB874A0E737DFFA0EE02DD647\"", "testdata/slsa-v0.2.json", 1, &intoto.ResourceDescriptor{
 			Digest: map[string]string{"sha1": "3714a2a4684014deb874a0e737dffa0ee02dd647"},
+		}, false},
+		{"struct-git-tree", `{"digest": {"gitTree": predicate.data.materials[0].digest["sha1"]}}`, "testdata/slsa-v0.2.json", 1, &intoto.ResourceDescriptor{
+			Digest: map[string]string{"gitTree": "3714a2a4684014deb874a0e737dffa0ee02dd647"},
 		}, false},
 		{"bad-string", "\"bad string\"", "testdata/slsa-v0.2.json", 1, nil, true},
 		{"bad-structure", "[1,2,3]", "testdata/slsa-v0.2.json", 1, nil, true},
